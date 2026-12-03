@@ -396,6 +396,29 @@ Section array.
     pose proof (Ctypes.sizeof_pos ly); lia.
   Qed.
 
+  Global Instance refined_objective {A} ty (vs : list A) `{!∀ v, ObjectiveTy (with_refinement ty v)}:
+    TCForall ObjectiveTy (vs `at_type` ty).
+  Proof. induction vs; constructor; apply _. Qed.
+
+  Global Instance array_objective cty tys `{!TCForall ObjectiveTy tys}: ObjectiveTy (array cty tys).
+  Proof. constructor.
+    - intros; rewrite /ty_own /=.
+      apply sep_objective; first apply _.
+      assert (∀ j, Objective ([∗ list] i↦ty ∈ tys, (l arr_ofs{cty}ₗ (j + i)) ◁ₗ{β} ty)).
+      { induction TCForall0; simpl; first apply _; intros.
+        apply sep_objective; first apply _.
+        specialize (IHTCForall0 (j + 1)).
+        match goal with H : Objective ?a |- Objective ?b => replace b with a; first done end.
+        f_equal; do 2 extensionality; do 4 f_equal; lia. }
+      specialize (H 0); match goal with H : Objective ?a |- Objective ?b => replace b with a; done end.
+    - intros; rewrite /ty_own_val /=.
+      apply exists_objective; intros vs.
+      repeat (apply sep_objective; first apply _).
+      induction TCForall0 in vs |- *.
+      + destruct vs; simpl; apply _.
+      + destruct vs; simpl; apply _.
+  Qed.
+
   Global Instance array_affine cty0 v cty tys `{!TCForall (λ ty, forall v, Affine (v ◁ᵥ|cty| ty)) tys}: Affine (v ◁ᵥ|cty0| array cty tys).
   Proof.
     rewrite /array; simpl_type.
