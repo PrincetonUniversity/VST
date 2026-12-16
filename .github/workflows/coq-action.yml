@@ -23,6 +23,8 @@ jobs:
         coq_version:
           # See https://github.com/coq-community/docker-coq/wiki for supported images
           - '9.1'
+          - '9.2'
+          - '9.3'
           - 'dev'
         bit_size:
           - 32
@@ -31,6 +33,10 @@ jobs:
           - vst
         exclude:
           - coq_version: dev
+            bit_size: 32
+          - coq_version: 9.1
+            bit_size: 32
+          - coq_version: 9.3
             bit_size: 32
     steps:
       - uses: actions/checkout@v4
@@ -103,6 +109,10 @@ jobs:
           - coq_version: dev
             make_target: test2
           - coq_version: dev
+            bit_size: 32
+          - coq_version: 9.1
+            bit_size: 32
+          - coq_version: 9.3
             bit_size: 32
           - bit_size: 64
             make_target: test3
