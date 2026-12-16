@@ -687,10 +687,8 @@ Parameter c_function: forall (i: ident) (args: list type) (res: type)
       bnds
      (f: function_type (map RR args) R),
    {ff: function_type (map ftype' args) (ftype res) 
-   | acc_prop args res (1 + (2 * GNU_error i))%N 1%N bnds f ff}.
-
-Parameter axiom_floatfunc_congr: forall args result ff_func, 
-   @floatfunc_congr args result ff_func.
+   | acc_prop args res (1 + (2 * GNU_error i))%N 1%N bnds f ff
+     /\ @floatfunc_congr args res ff }.
 
 Ltac floatfunc' i args res f :=
  let rel := constr:((1 + 2 * GNU_error i)%N) in
@@ -698,9 +696,8 @@ Ltac floatfunc' i args res f :=
  let abs := constr:(1%N) in
  let bnds := vacuous_bnds_list args in
  let cf := constr:(c_function i args res bnds f) in
- exact (Build_floatfunc args res bnds f (proj1_sig cf) rel abs (proj2_sig cf)
-        (axiom_floatfunc_congr _ _ _)).
-
+  exact (Build_floatfunc args res bnds f (proj1_sig cf) rel abs (proj1 (proj2_sig cf))
+          (proj2 (proj2_sig cf))).
 
 Module Type MathFunctions.
 Definition acos := ltac:(floatfunc' _acos [Tdouble] Tdouble Ratan.acos).
