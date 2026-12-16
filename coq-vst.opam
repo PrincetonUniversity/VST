@@ -32,11 +32,12 @@ run-test: [
   [make "-j%{jobs}%" "test" "IGNORECOQVERSION=true" "ZLIST=platform" "BITSIZE=64"]
 ]
 depends: [
+  "ocaml"
   ("coq-core" {(>= "9.0") | = "dev"} | "rocq-core" {(>= "9.0") | = "dev"})
   ("coq-stdlib" {(>= "9.0") | = "dev"} | "rocq-stdlib" {(>= "9.0") | = "dev"})
-  "coq-compcert" {>= "3.18" & < "3.19~"}
-  "coq-vst-zlist" {= "2.13"}
-  "coq-flocq" {>= "4.2.0" & < "5~"}
+  "coq-compcert" ({>= "3.18" & < "3.19~"} | = "dev" }
+  "coq-vst-zlist" {= "2.13" | = "dev"}
+  "coq-flocq" {(>= "4.2.0" & < "5~") | = "dev"}
 ]
 tags: [
   "category:Computer Science/Semantics and Compilation/Semantics"
