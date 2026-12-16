@@ -632,9 +632,20 @@ Definition copysign_spec' (t: type) `{STD: is_standard t} :=
        RETURN (reflect_to_val t (copysign t x y))
        SEP ().
 
+(* On AArch64 Linux, CompCert treats plain char as unsigned. Read the tag
+   argument type from Clight so the nan and nanf specs match their declarations. *)
+Definition nan_tag_type : Ctypes.type.
+Proof.
+  let declaration := eval vm_compute in (Maps.PTree.get _nan (AST.prog_defmap prog)) in
+  lazymatch declaration with
+  | Some (Gfun (External _ [?argument_type] _ _)) => exact argument_type
+  | _ => fail "Expected nan to be an external function with one argument"
+  end.
+Defined.
+
 Definition nan_spec' (t: type) `{STD: is_standard t} :=
    WITH p: val
-   PRE [ tptr tschar ]
+   PRE [ nan_tag_type ]
        PROP ()
        PARAMS (p) 
        SEP ()

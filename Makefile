@@ -334,8 +334,10 @@ COQFLAGS=$(foreach d, $(VSTDIRS), $(if $(wildcard $(d)), -Q $(d) VST.$(d))) $(fo
 # old version with paco, coq-ext-lib; we now obtain these from opam environment instead of submodules
 # COQFLAGS=$(foreach d, $(VSTDIRS), $(if $(wildcard $(d)), -Q $(d) VST.$(d))) $(foreach d, $(OTHERDIRS), $(if $(wildcard $(d)), -Q $(d) $(d))) $(EXTFLAGS) $(SHIM) # -Q ../stdpp/theories stdpp -Q ../iris/iris iris -Q ../InteractionTrees/theories ITree -Q ../paco/src Paco -Q ../coq-ext-lib/theories ExtLib -Q ../fcf/src/fcf FCF
 
-
 DEPFLAGS:=$(COQFLAGS)
+
+# Old IfThen Without Bool Coercion: to handle when requiring Rocq >= 9.4
+COQEXTRAFLAGS+=-set "Old IfThen Without Bool Coercion"
 
 COQFLAGS+=$(COQEXTRAFLAGS)
 
@@ -765,6 +767,20 @@ endif
 default_target: vst $(PROGSDIR)
 vst: _CoqProject msl veric floyd simpleconc
 
+.PHONY: test-jmeq-universes
+test-jmeq-universes: tests/jmeq_universes.vo tests/jmeq_import_monomorphic.vo tests/jmeq_import_polymorphic.vo
+
+tests/jmeq_universes.vo tests/jmeq_import_monomorphic.vo tests/jmeq_import_polymorphic.vo: floyd/jmeq_lemmas.vo
+
+test: test-jmeq-universes
+
+.PHONY: test-reptype-funspec
+test-reptype-funspec: tests/reptype_funspec.vo
+
+tests/reptype_funspec.vo: floyd/proofauto.vo
+
+test: test-reptype-funspec
+
 ifeq ($(BITSIZE),64)
 test: vst progs64
 	@# need this tab here to turn off special behavior of 'test' target
@@ -904,6 +920,8 @@ endif
 veric/version.v:  VERSION $(MSL_FILES:%=msl/%) $(SEPCOMP_FILES:%=sepcomp/%) $(VERIC_FILES:%=veric/%) $(FLOYD_FILES:%=floyd/%)
 	util/make_version ${BITSIZE} ${COMPCERT_VERSION}
 
+floyd/proofauto.vo: veric/version.vo
+
 _CoqProject _CoqProject-export: Makefile util/coqflags $(COMPCERT_CONFIG)
 	echo $(COQFLAGS) > _CoqProject
 	util/coqflags > _CoqProject-export
@@ -913,13 +931,29 @@ floyd/floyd.coq: floyd/proofauto.vo
 
 .depend depend:
 	@echo 'coqdep ... >.depend'
+# coqdep's dependency output is written to a temporary file and moved
+# into place only if coqdep succeeds: a partial .depend (e.g. after
+# coqdep is killed) would otherwise silently poison parallel builds with
+# missing dependency edges.  coqdep's stderr is still filtered live
+# through grep; its real exit status is recovered through the pipe via a
+# status file (this recipe runs under POSIX sh, which lacks pipefail).
 ifeq ($(COMPCERT_NEW),true)
 	# DEPENDENCIES VARIANT COMPCERT_NEW
-	$(COQDEP) $(DEPFLAGS) 2>&1 >.depend `find $(filter $(wildcard *), $(DIRS) concurrency/common concurrency/compiler concurrency/juicy concurrency/util paco concurrency/sc_drf) -name "*.v"` | grep -v 'Warning:.*found in the loadpath' || true
-	@echo "" >>.depend
+	@ulimit -S -n `ulimit -H -n` 2>/dev/null || true; \
+	{ $(COQDEP) $(DEPFLAGS) `find $(filter $(wildcard *), $(DIRS) concurrency/common concurrency/compiler concurrency/juicy concurrency/util paco concurrency/sc_drf) -name "*.v"` 2>&1 >.depend-tmp; echo $$? >.depend-status; } | \
+	   grep -v 'Warning:.*found in the loadpath' || true; \
+	st=`cat .depend-status`; rm -f .depend-status; \
+	[ "$$st" = 0 ] || { rm -f .depend-tmp; exit 1; }; \
+	echo "" >>.depend-tmp; \
+	mv .depend-tmp .depend
 else
 	# DEPENDENCIES DEFAULT
-	$(COQDEP) $(DEPFLAGS) 2>&1 >.depend `find $(filter $(wildcard *), $(DIRS)) -name "*.v"` | grep -v 'Warning:.*found in the loadpath' || true
+	@ulimit -S -n `ulimit -H -n` 2>/dev/null || true; \
+	{ $(COQDEP) $(DEPFLAGS) `find $(filter $(wildcard *), $(DIRS)) -name "*.v"` 2>&1 >.depend-tmp; echo $$? >.depend-status; } | \
+	   grep -v 'Warning:.*found in the loadpath' || true; \
+	st=`cat .depend-status`; rm -f .depend-status; \
+	[ "$$st" = 0 ] || { rm -f .depend-tmp; exit 1; }; \
+	mv .depend-tmp .depend
 endif
 ifeq ($(COMPCERT_BUILD_FROM_SRC),true)
 	# DEPENDENCIES TO BUILD COMPCERT FROM SOURCE
