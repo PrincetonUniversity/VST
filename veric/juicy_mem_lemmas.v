@@ -22,15 +22,16 @@ eapply perm_order_trans; eauto.
 Qed.
 
 (* core load and coherence properties *)
+Definition core_loadbytes (l: address) bl: mpred :=
+  ([∗ list] i↦b ∈ bl, ∃ sh, ⌜Mem.perm_order' (perm_of_dfrac sh) Readable⌝ ∧ mapsto (adr_add l (Z.of_nat i)) sh (VAL b)).
 
-Lemma core_load_coherent: forall ch v b ofs bl m,
-  mem_auth m ∗ core_load' ch (b, ofs) v bl ⊢
-  ⌜length bl = size_chunk_nat ch ∧ (align_chunk ch | ofs)%Z ∧ forall i, i < length bl -> exists sh, perm_order' (perm_of_dfrac sh) Readable ∧ coherent_loc m (b, ofs + Z.of_nat i)%Z (sh, Some (VAL (nthbyte i bl)))⌝.
+Lemma core_loadbytes_coherent: forall b ofs bl m,
+  mem_auth m ∗ core_loadbytes (b, ofs) bl ⊢
+  ⌜forall i, i < length bl -> exists sh, perm_order' (perm_of_dfrac sh) Readable ∧ coherent_loc m (b, ofs + Z.of_nat i)%Z (sh, Some (VAL (nthbyte i bl)))⌝.
 Proof.
-  intros; unfold core_load'.
-  iIntros "(Hm & >((%H1 & _ & %H2) & H))".
-  rewrite {1}H1; iSplit; first done; iSplit; first done.
-  clear H1 H2; iInduction bl as [|?] "IH" forall (ofs); simpl in *.
+  intros; unfold core_loadbytes.
+  iIntros "(Hm & H)".
+  iInduction bl as [|?] "IH" forall (ofs); simpl in *.
   { iPureIntro; lia. }
   iDestruct "H" as "((% & %Hsh & H) & rest)".
   iDestruct (mapsto_lookup with "Hm H") as %[_ (Hloc & ? & ?)].
@@ -45,6 +46,16 @@ Proof.
   rewrite /nthbyte Z2Nat.inj_add; eauto; lia.
 Qed.
 
+Lemma core_load_coherent: forall ch v b ofs bl m,
+  mem_auth m ∗ core_load' ch (b, ofs) v bl ⊢
+  ⌜length bl = size_chunk_nat ch ∧ (align_chunk ch | ofs)%Z ∧ forall i, i < length bl -> exists sh, perm_order' (perm_of_dfrac sh) Readable ∧ coherent_loc m (b, ofs + Z.of_nat i)%Z (sh, Some (VAL (nthbyte i bl)))⌝.
+Proof.
+  intros; unfold core_load'.
+  iIntros "(Hm & >((%H1 & _ & %H2) & H))".
+  rewrite {1}H1; iSplit; first done; iSplit; first done.
+  iApply core_loadbytes_coherent; iFrame.
+Qed.
+
 Lemma getN_lookup : forall n z m i, (getN n z m !! i)%stdpp = if lt_dec i n then Some (Maps.ZMap.get (z + Z.of_nat i)%Z m) else None.
 Proof.
   induction n; simpl; intros; first done.
@@ -54,14 +65,14 @@ Proof.
     rewrite Nat2Z.inj_succ /Z.succ (Z.add_comm (Z.of_nat i) 1) Z.add_assoc //.
 Qed.
 
-Lemma core_load_getN: forall ch v b ofs bl m,
-  mem_auth m ∗ core_load' ch (b, ofs) v bl ⊢
-  ⌜bl = Mem.getN (size_chunk_nat ch) ofs (Maps.PMap.get b (Mem.mem_contents m))⌝.
+Lemma core_loadbytes_getN: forall b ofs bl m,
+  mem_auth m ∗ core_loadbytes (b, ofs) bl ⊢
+  ⌜bl = Mem.getN (length bl) ofs (Maps.PMap.get b (Mem.mem_contents m))⌝.
 Proof.
   intros.
-  rewrite core_load_coherent; iIntros ((Hlen & _ & H)); iPureIntro.
+  rewrite core_loadbytes_coherent; iIntros (H); iPureIntro.
   apply list_eq; intros.
-  rewrite getN_lookup -Hlen.
+  rewrite getN_lookup.
   destruct (lt_dec i (length bl)).
   - destruct (H i) as (? & ? & Hi & _); first lia.
     rewrite /contents_cohere /contents_at /= in Hi.
@@ -72,37 +83,88 @@ Proof.
   - apply lookup_ge_None_2; lia.
 Qed.
 
-Lemma core_load_valid: forall ch v b ofs m,
-  mem_auth m ∗ core_load ch (b, ofs) v ⊢
-  ⌜Mem.valid_access m ch b ofs Readable⌝.
+Lemma core_load_getN: forall ch v b ofs bl m,
+  mem_auth m ∗ core_load' ch (b, ofs) v bl ⊢
+  ⌜bl = Mem.getN (size_chunk_nat ch) ofs (Maps.PMap.get b (Mem.mem_contents m))⌝.
 Proof.
   intros.
-  iIntros "(Hm & >(% & H))".
-  iDestruct (core_load_coherent with "[-]") as %(Hlen & Halign & H).
-  { rewrite /core_load'; iFrame. }
+  iIntros "(Hm & %H & >H)".
+  destruct H as (<- & ? & ?).
+  iApply core_loadbytes_getN; iFrame.
+Qed.
+
+Lemma core_loadbytes_valid: forall lv b ofs m,
+  mem_auth m ∗ core_loadbytes (b, ofs) lv ⊢
+  ⌜Mem.range_perm m b ofs (ofs + Zlength lv) Cur Readable⌝.
+Proof.
+  intros.
+  iIntros "(Hm & H)".
+  iDestruct (core_loadbytes_coherent with "[$]") as %H.
   iPureIntro.
-  rewrite /valid_access.
-  split; auto.
   intros z Hz.
-  rewrite size_chunk_conv -Hlen in Hz.
-  destruct (H (Z.to_nat (z - ofs))) as (? & Hsh & _ & Hloc); first lia.
+  destruct (H (Z.to_nat (z - ofs))) as (? & Hsh & _ & Hloc).
+  { rewrite Zlength_correct in Hz; lia. }
   rewrite Z2Nat.id /access_cohere in Hloc; last lia.
   rewrite Zplus_minus in Hloc.
   rewrite perm_access; eapply perm_order''_trans; eauto; simpl.
   destruct x as [[|]|]; done.
 Qed.
 
+Lemma core_load_valid: forall ch v b ofs m,
+  mem_auth m ∗ core_load ch (b, ofs) v ⊢
+  ⌜Mem.valid_access m ch b ofs Readable⌝.
+Proof.
+  intros.
+  iIntros "(Hm & >(% & %H & H))".
+  destruct H as (Hlen & ? & ?).
+  iDestruct (core_loadbytes_valid with "[$]") as %Hperm.
+  iPureIntro.
+  rewrite /valid_access.
+  split; auto.
+  rewrite Zlength_correct Hlen in Hperm.
+  rewrite size_chunk_conv //.
+Qed.
+
+Lemma core_loadbytes_load': forall b ofs bl m,
+  mem_auth m ∗ core_loadbytes (b, ofs) bl ⊢ ⌜Mem.loadbytes m b ofs (Zlength bl) = Some bl⌝.
+Proof.
+  intros.
+  iIntros "H".
+  iDestruct (core_loadbytes_valid with "H") as %?.
+  Transparent loadbytes.
+  rewrite /loadbytes; if_tac; last done.
+  Opaque loadbytes.
+  iDestruct (core_loadbytes_getN with "[$]") as %->.
+  rewrite Zlength_correct Nat2Z.id getN_length //.
+Qed.
+
 Lemma core_load_load': forall ch b ofs v m,
   mem_auth m ∗ core_load ch (b, ofs) v ⊢ ⌜Mem.load ch m b ofs = Some v⌝.
 Proof.
   intros.
-  iIntros "H".
-  iDestruct (core_load_valid with "H") as %[? Hload]%valid_access_load.
-  rewrite Hload; apply load_result in Hload; subst.
-  iDestruct "H" as "(Hm & % & >H)".
-  iDestruct (core_load_getN with "[-]") as %?.
-  { rewrite /core_load'; iFrame. }
-  iDestruct "H" as "((% & <- & %) & H)"; subst; done.
+  iIntros "(Hm & % & %H & >H)".
+  iDestruct (core_loadbytes_load' with "[$]") as %Hload.
+  destruct H as (Hlen & <- & ?).
+  rewrite Zlength_correct Hlen -size_chunk_conv in Hload.
+  apply Mem.loadbytes_load in Hload; auto.
+Qed.
+
+Definition mapsto_bytes lv sh loc := [∗ list] i↦v ∈ lv, adr_add loc i ↦{dshare.DfracOwn (Share sh)} VAL v.
+
+Lemma mapsto_bytes_coherent: forall bl sh b ofs m,
+  mem_auth m ∗ mapsto_bytes bl sh (b, ofs) ⊢
+  ⌜forall i, 0 <= i < length bl -> coherent_loc m (b, ofs + Z.of_nat i)%Z (DfracOwn (Share sh), Some (VAL (nthbyte i bl)))⌝.
+Proof.
+  intros.
+  iIntros "[Hm H]".
+  unfold mapsto_bytes.
+  rewrite -(big_opL_fmap VAL (fun i v => mapsto (adr_add (b, ofs) i) (DfracOwn (Share sh)) v)).
+  iDestruct (mapsto_lookup_big with "Hm H") as %Hcoh; iPureIntro.
+  intros; specialize (Hcoh i).
+  rewrite length_fmap list_lookup_fmap in Hcoh.
+  destruct (lookup_lt_is_Some_2 bl i) as [? Hi]; first lia.
+  rewrite Hi in Hcoh; rewrite /nthbyte Nat2Z.id (nth_lookup_Some _ _ _ _ Hi).
+  apply Hcoh; lia.
 Qed.
 
 Lemma mapsto_coherent: forall ch v sh b ofs m,
@@ -111,26 +173,19 @@ Lemma mapsto_coherent: forall ch v sh b ofs m,
 Proof.
   intros; unfold address_mapsto.
   iIntros "[Hm H]".
-  iDestruct "H" as (bl (? & ? & ?)) "H".
+  iDestruct "H" as (bl (Hlen & ? & ?)) "H".
   iExists bl; do 3 (iSplit; first done).
-  rewrite -(big_opL_fmap VAL (fun i v => mapsto (adr_add (b, ofs) i) (DfracOwn (Share sh)) v)).
-  iDestruct (mapsto_lookup_big with "Hm H") as %Hcoh; iPureIntro.
-  rewrite -H; intros; specialize (Hcoh i).
-  rewrite length_fmap list_lookup_fmap in Hcoh.
-  destruct (lookup_lt_is_Some_2 bl i) as [? Hi]; first lia.
-  rewrite Hi in Hcoh; rewrite /nthbyte Nat2Z.id (nth_lookup_Some _ _ _ _ Hi).
-  apply Hcoh; lia.
+  rewrite -Hlen; iApply mapsto_bytes_coherent; iFrame.
 Qed.
 
-Lemma mapsto_valid_access_wr: forall ch v sh (wsh: writable0_share sh) b ofs m,
-  mem_auth m ∗ address_mapsto ch v sh (b, ofs) ⊢
-  ⌜Mem.valid_access m ch b ofs Writable⌝.
+Lemma mapsto_bytes_range_perm_wr: forall lv sh (wsh: writable0_share sh) b ofs m,
+  mem_auth m ∗ mapsto_bytes lv sh (b, ofs) ⊢
+  ⌜Mem.range_perm m b ofs (ofs + Zlength lv) Cur Writable⌝.
 Proof.
-  intros; rewrite mapsto_coherent; iIntros ((bl & Hlen & ? & ? & Hcoh)); iPureIntro.
-  split; auto.
+  intros; rewrite mapsto_bytes_coherent; iIntros (Hcoh); iPureIntro.
   intros z Hz.
-  rewrite size_chunk_conv -Hlen in Hz.
-  destruct (Hcoh (Z.to_nat (z - ofs))) as (_ & Hloc); first lia.
+  destruct (Hcoh (Z.to_nat (z - ofs))) as (_ & Hloc).
+  { rewrite Zlength_correct in Hz; lia. }
   rewrite Z2Nat.id /access_cohere in Hloc; last lia.
   rewrite Zplus_minus in Hloc.
   rewrite perm_access; eapply perm_order''_trans; eauto; simpl.
@@ -138,6 +193,28 @@ Proof.
   if_tac; constructor.
 Qed.
 
+Lemma mapsto_valid_access_wr: forall ch v sh (wsh: writable0_share sh) b ofs m,
+  mem_auth m ∗ address_mapsto ch v sh (b, ofs) ⊢
+  ⌜Mem.valid_access m ch b ofs Writable⌝.
+Proof.
+  intros; iIntros "(Hm & % & %H & H)".
+  iDestruct (mapsto_bytes_range_perm_wr with "[$]") as %?; first done.
+  destruct H as (Hlen & ? & ?).
+  iPureIntro; split; auto.
+  rewrite size_chunk_conv -Hlen -Zlength_correct //.
+Qed.
+
+Lemma mapsto_bytes_can_store: forall lv sh (wsh: writable0_share sh) b ofs m lv',
+  length lv' = length lv ->
+  mem_auth m ∗ mapsto_bytes lv sh (b, ofs) ⊢
+  ⌜exists m', Mem.storebytes m b ofs lv' = Some m'⌝.
+Proof.
+  intros.
+  rewrite mapsto_bytes_range_perm_wr; last done.
+  iIntros (Hperm); iPureIntro.
+  rewrite Zlength_correct -H in Hperm.
+  apply (range_perm_storebytes _ _ _ lv') in Hperm as []; eauto.
+Qed.
 
 Lemma mapsto_can_store: forall ch v sh (wsh: writable0_share sh) b ofs m v',
   mem_auth m ∗ address_mapsto ch v sh (b, ofs) ⊢

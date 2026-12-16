@@ -745,6 +745,206 @@ Proof.
   iIntros "(% & ?)"; rewrite mapsto_weaken mapsto_memory_block.mapsto_mapsto_ //.
 Qed.
 
+(* When the type of the LHS is by_copy, Sassign copies the memory at the RHS to the LHS. *)
+(* Unlike a regular store, this doesn't operate at the level of vals, but rather bytes.
+   Stating it in terms of mapsto here for consistency; in VST we'll want to derive a
+   rule about data_at. *)
+
+Section mapsto_bytes.
+Context (cenv : composite_env).
+Local Notation sizeof := (@Ctypes.sizeof cenv).
+
+Definition mapsto_bytes sh ty v (lv : list memval) :=
+  match v with
+  | Vptr b o => ⌜Zlength lv = Ctypes.sizeof ty⌝ ∧
+      mapsto_bytes lv sh (b, Ptrofs.unsigned o)
+  | _ => False
+  end.
+
+Definition mapsto_bytes_ sh ty v := ∃ lv, mapsto_bytes sh ty v lv.
+
+Global Instance mapsto_bytes_timeless sh ty v lv: Timeless (mapsto_bytes sh ty v lv).
+Proof. destruct v; apply _. Qed.
+
+Lemma mapsto_bytes_core_load: forall sh ty lv b o, readable_share sh ->
+  mapsto_bytes sh ty (Vptr b o) lv ⊢ ⌜Zlength lv = sizeof ty⌝ ∧ core_loadbytes (b, Ptrofs.unsigned o) lv.
+Proof.
+unfold mapsto_bytes, core_loadbytes.
+intros; iIntros "($ & H)".
+iApply (big_sepL_mono with "H"); intros.
+iIntros "H"; iExists _; iFrame; simpl.
+iPureIntro; split; auto; by apply perm_of_readable_share.
+Qed.
+
+Lemma mapsto_bytes_load: forall t m lv sh b o (Hsh : readable_share sh),
+  mem_auth m ∗ mapsto_bytes sh t (Vptr b o) lv ⊢ ⌜Mem.loadbytes m b (Ptrofs.unsigned o) (sizeof t) = Some lv⌝.
+Proof.
+  intros.
+  iIntros "(Hm & H)".
+  iDestruct (mapsto_bytes_core_load with "H") as "(% & H)"; first done.
+  iDestruct (core_loadbytes_load' with "[$]") as %Hload.
+  by rewrite H in Hload.
+Qed.
+
+Lemma mapsto_bytes_can_store : forall sh t b o lv lv' m (Hwrite : writable0_share sh),
+  Zlength lv' = sizeof t ->
+  mem_auth m ∗ mapsto_bytes sh t (Vptr b o) lv ⊢ ⌜∃ m', Mem.storebytes m b (Ptrofs.unsigned o) lv' = Some m'⌝.
+Proof.
+  intros; iIntros "(Hm & % & H)".
+  iApply (mapsto_bytes_can_store lv); eauto with iFrame.
+  rewrite -> Zlength_correct in *; lia.
+Qed.
+
+Lemma mapsto_bytes_store: forall t m lv lv' sh b o m' (Hsh : writable0_share sh),
+  length lv' = length lv ->
+  Mem.storebytes m b (Ptrofs.unsigned o) lv' = Some m' ->
+  mem_auth m ∗ mapsto_bytes sh t (Vptr b o) lv ⊢ |==> mem_auth m' ∗ mapsto_bytes sh t (Vptr b o) lv'.
+Proof.
+  intros; rewrite /mapsto_bytes.
+  iIntros "(Hm & % & H)".
+  iMod (mapsto_storebytes _ _ _ lv' with "Hm H") as "[$ $]"; auto.
+  rewrite Zlength_correct H -Zlength_correct //.
+Qed.
+
+Lemma mapsto_bytes_overlap: forall sh1 sh2 t1 t2 p1 p2 lv1 lv2
+  (Hsh : ~sepalg.joins sh1 sh2),
+  mapsto_bytes sh1 t1 p1 lv1 ∗ mapsto_bytes sh2 t2 p2 lv2 ⊢
+  ⌜~address_conflict.pointer_range_overlap p1 (sizeof t1) p2 (sizeof t2)⌝.
+Proof.
+  intros.
+  destruct (address_conflict.pointer_range_overlap_dec p1 (sizeof t1) p2 (sizeof t2)); last by auto.
+  unfold mapsto_bytes.
+  destruct p1; try iIntros "[[] _]".
+  destruct p2; try iIntros "[_ []]".
+  rewrite /address_conflict.pointer_range_overlap /range_overlap /adr_range /=.
+  destruct p as (? & ? & H1 & H2 & H); simpl in *; subst.
+  destruct H as ((?, o) & (<- & H1) & (? & H2)); subst.
+  iIntros "[(%Hlen1 & H1) (%Hlen2 & H2)]".
+  rewrite /juicy_mem_lemmas.mapsto_bytes.
+  assert (Z.to_nat (o - Ptrofs.unsigned i) < length lv1)%nat as (? & Hv1)%lookup_lt_is_Some_2.
+  { rewrite Zlength_correct in Hlen1; lia. }
+  assert (Z.to_nat (o - Ptrofs.unsigned i0) < length lv2)%nat as (? & Hv2)%lookup_lt_is_Some_2.
+  { rewrite Zlength_correct in Hlen2; lia. }
+  iDestruct (big_sepL_lookup_acc with "H1") as "(H1 & _)"; first done.
+  iDestruct (big_sepL_lookup_acc with "H2") as "(H2 & _)"; first done.
+  rewrite /adr_add /=.
+  replace (Ptrofs.unsigned i + _) with o by lia.
+  replace (Ptrofs.unsigned i0 + _) with o by lia.
+  iDestruct (mapsto_frac_ne with "H1 H2") as %?; last done.
+  rewrite dshare.dfrac_op_own /=.
+  rewrite /op /cmra_op /=.
+  if_tac; last auto.
+  contradiction Hsh.
+  exists (Share.lub sh1 sh2); by constructor.
+Qed.
+
+Definition aligned_blockcopy t v : Prop :=
+  match v with
+  | Vptr b o => (alignof_blockcopy cenv t | Ptrofs.unsigned o)
+  | _ => False
+  end.
+
+End mapsto_bytes.
+
+Local Notation sizeof := (@Ctypes.sizeof ge).
+
+(* up *)
+Global Instance emp_timeless : Timeless (emp : assert).
+Proof. split => ?; monPred.unseal. rewrite monPred_at_except_0. by iIntros ">?". Qed.
+
+Lemma wp_copy_store: forall E f e1 e2 R, access_mode (typeof e1) = By_copy ->
+  wp_expr ge E f (Ecast e2 (typeof e1)) (λ v2,
+      wp_lvalue ge E f e1 (λ '(b, o), let v1 := Vptr b o in
+      ∃ sh1 sh2 lv, ⌜writable0_share sh1⌝ ∧ ⌜readable_share sh2⌝ ∧
+       ⌜Zlength lv = sizeof (typeof e1)⌝ ∧
+       ▷ (⌜aligned_blockcopy ge (typeof e1) v1⌝ ∧ ⌜aligned_blockcopy ge (typeof e1) v2⌝ ∧
+           ⎡mapsto_bytes_ ge sh1 (typeof e1) v1⎤ ∗ ⎡mapsto_bytes ge sh2 (typeof e1) v2 lv⎤ ∗
+          (⎡mapsto_bytes ge sh1 (typeof e1) v1 lv⎤ -∗ ⎡mapsto_bytes ge sh2 (typeof e1) v2 lv⎤ ={E}=∗ RA_normal R))))
+  ⊢ wp E f (Sassign e1 e2) R.
+Proof.
+  intros; rewrite /wp.
+  iIntros "H %%% Hk" (????) "? (%Henv & %) %Hty #Hd".
+  iApply jsafe_step.
+  rewrite /jstep_ex /wp_lvalue /wp_expr.
+  iIntros (?) "(Hm & Ho)".
+  iMod (fupd_mask_subseteq E) as "Hclose"; first done.
+  iMod ("H" with "Hm [$]") as ">(%v2 & He2 & Hm & ? & H)".
+  iMod ("H" with "Hm [$]") as ">(%b & %o & He1 & Hm & ? & H)".
+  iDestruct "H" as (sh1 sh2 lv Hsh1 Hsh2 Hlen) "(>%Halign1 & >%Halign2 & >(%lv1 & Hp1) & >Hp2 & H)".
+  iAssert ⌜Zlength lv1 = sizeof (typeof e1)⌝ with "[Hp1]" as %Hlen1.
+  { by iDestruct "Hp1" as "(% & _)". }
+  destruct v2; try by iDestruct "Hp2" as %[].
+  iDestruct (mapsto_bytes_load with "[$Hm $Hp2]") as %Hload; eauto.
+  iDestruct (mapsto_bytes_can_store _ _ _ _ _ _ lv with "[$Hm $Hp1]") as %(? & Hstore); eauto.
+  iMod "Hclose" as "_"; rewrite embed_fupd; iIntros "!>".
+  iPoseProof (env_match_intro with "Hd") as "#?"; first done.
+  iDestruct ("He1" with "[$]") as %He1; iDestruct ("He2" with "[$]") as %He2.
+  pose proof (typecheck_var_match_venv _ _ Hty) as Hmatch.
+  specialize (He2 Hmatch); inv He2.
+  2: { inv H2. }
+  iExists _, _; iSplit.
+  { iDestruct (mapsto_bytes_overlap with "[$Hp1 $Hp2]") as %Hsep.
+    { intros (? & ?); eapply join_writable0_readable; eauto. }
+    iPureIntro; econstructor; eauto.
+    eapply assign_loc_copy; eauto.
+    destruct (eq_dec b0 b) as [->|]; last by auto.
+    right; right.
+    destruct (Z_le_dec (Ptrofs.unsigned i + sizeof (typeof e1)) (Ptrofs.unsigned o)); first by auto.
+    destruct (Z_le_dec (Ptrofs.unsigned o + sizeof (typeof e1)) (Ptrofs.unsigned i)); first by auto.
+    contradiction Hsep.
+    rewrite /address_conflict.pointer_range_overlap /=.
+    eexists _, _; do 2 split => //.
+    destruct (decide (sizeof (typeof e1) = 0)); first lia.
+    rewrite address_conflict.range_overlap_spec; [|lia..].
+    rewrite /adr_range; lia. }
+  iNext; unshelve iMod (mapsto_bytes_store _ _ _ _ _ _ _ _ _ _ _ Hstore with "[$]") as "(? & Hp)"; first done.
+  { rewrite !Zlength_correct in Hlen Hlen1; lia. }
+  iMod (fupd_mask_subseteq E) as "Hclose"; first done.
+  iMod ("H" with "Hp Hp2").
+  iMod "Hclose" as "_"; iFrame.
+  iApply safe_skip; [done..|].
+  iFrame; iDestruct "Hk" as "[Hk _]".
+  rewrite embed_fupd; iModIntro; iApply (stack_level_embed with "Hd"); by iApply "Hk".
+Qed.
+
+Lemma wp_copy_store_self: forall E f e1 e2 R, access_mode (typeof e1) = By_copy ->
+  wp_expr ge E f (Ecast e2 (typeof e1)) (λ v2,
+      wp_lvalue ge E f e1 (λ '(b, o), let v1 := Vptr b o in
+      ∃ sh lv, ⌜writable0_share sh⌝ ∧ ⌜Zlength lv = @Ctypes.sizeof (genv_cenv ge) (typeof e1)⌝ ∧
+       ▷ (⌜aligned_blockcopy ge (typeof e1) v1⌝ ∧ ⌜v1 = v2⌝ ∧
+           ⎡mapsto_bytes ge sh (typeof e1) v2 lv⎤ ∗
+          (⎡mapsto_bytes ge sh (typeof e1) v2 lv⎤ ={E}=∗ RA_normal R))))
+  ⊢ wp E f (Sassign e1 e2) R.
+Proof.
+  intros; rewrite /wp.
+  iIntros "H %%% Hk" (????) "? (%Henv & %) %Hty #Hd".
+  iApply jsafe_step.
+  rewrite /jstep_ex /wp_lvalue /wp_expr.
+  iIntros (?) "(Hm & Ho)".
+  iMod (fupd_mask_subseteq E) as "Hclose"; first done.
+  iMod ("H" with "Hm [$]") as ">(%v2 & He2 & Hm & ? & H)".
+  iMod ("H" with "Hm [$]") as ">(%b & %o & He1 & Hm & ? & H)".
+  iDestruct "H" as (sh lv ? Hlen) "(>%Halign & >% & >Hp & H)"; subst.
+  iDestruct (mapsto_bytes_load with "[$Hm $Hp]") as %Hload; eauto.
+  iDestruct (mapsto_bytes_can_store _ _ _ _ _ lv with "[$Hm $Hp]") as %(? & Hstore); eauto.
+  iMod "Hclose" as "_"; rewrite embed_fupd; iIntros "!>".
+  iPoseProof (env_match_intro with "Hd") as "#?"; first done.
+  iDestruct ("He1" with "[$]") as %He1; iDestruct ("He2" with "[$]") as %He2.
+  pose proof (typecheck_var_match_venv _ _ Hty) as Hmatch.
+  specialize (He2 Hmatch); inv He2.
+  2: { inv H3. }
+  iExists _, _; iSplit.
+  { iPureIntro; econstructor; eauto.
+    eapply assign_loc_copy; eauto. }
+  iNext; iMod (mapsto_bytes_store with "[$]") as "(? & Hp)"; [done..|].
+  iMod (fupd_mask_subseteq E) as "Hclose"; first done.
+  iMod ("H" with "Hp").
+  iMod "Hclose" as "_"; iFrame.
+  iApply safe_skip; [done..|].
+  iFrame; iDestruct "Hk" as "[Hk _]".
+  rewrite embed_fupd; iModIntro; iApply (stack_level_embed with "Hd"); by iApply "Hk".
+Qed.
+
 Lemma wp_loop: forall E f s1 s2 R,
   ▷ wp E f s1 (loop1_ret_assert (wp E f s2 (loop2_ret_assert (wp E f (Sloop s1 s2) R) R)) R) ⊢ wp E f (Sloop s1 s2) R.
 Proof.
@@ -1539,7 +1739,7 @@ Proof.
     + intros; apply sub_option_refl.
     + constructor.
   - destruct a as (id, ty).
-    destruct (Mem.alloc m 0 (@Ctypes.sizeof (genv_cenv ge) ty)) as (m', b) eqn: Halloc.
+    destruct (Mem.alloc m 0 (sizeof ty)) as (m', b) eqn: Halloc.
     inv COMPLETE; inv Hsize; inv H.
     iMod (alloc_block with "Hm") as "(Hm & block)"; first done.
     { pose proof @Ctypes.sizeof_pos (genv_cenv ge) ty; unfold sizeof, Ptrofs.max_unsigned in *; simpl in *; lia. }
@@ -1581,7 +1781,7 @@ Proof.
         destruct a as [id' [hi lo]]. simpl in *.
         iIntros "(? & $ & ?)"; rewrite -IHl1; iFrame. }
     iIntros "((% & H) & Hrest)".
-    lapply (Z2Nat.id (@Ctypes.sizeof (genv_cenv ge) t)); [intros Hsz | pose proof (@Ctypes.sizeof_pos (genv_cenv ge) t); lia].
+    lapply (Z2Nat.id (sizeof t)); [intros Hsz | pose proof (@Ctypes.sizeof_pos (genv_cenv ge) t); lia].
     rewrite mapsto_memory_block.memory_block'_eq.
     2: rewrite Ptrofs.unsigned_zero; lia.
     2: lia.

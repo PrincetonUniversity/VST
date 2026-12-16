@@ -477,4 +477,149 @@ Proof.
   rewrite -Hbo simple_mapsto.mapsto_weaken monPred_at_and monPred_at_sep; iFrame; auto.
 Qed.
 
+Lemma cenv_sub_alignof_blockcopy : forall ce2 ce1 t (Hcenv : cenv_sub ce1 ce2),
+  complete_type ce1 t = true ->
+  alignof_blockcopy ce2 t = alignof_blockcopy ce1 t.
+Proof.
+  induction t; simpl; intros; trivial.
+  + rewrite IHt; trivial.
+  + specialize (Hcenv i). destruct (Maps.PTree.get i ce1); try congruence. rewrite Hcenv; trivial.
+  + specialize (Hcenv i). destruct (Maps.PTree.get i ce1); try congruence. rewrite Hcenv; trivial.
+Qed.
+
+Lemma cenv_sub_aligned_blockcopy : forall ce2 ce1 t v (Hcenv : cenv_sub ce1 ce2),
+  complete_type ce1 t = true ->
+  aligned_blockcopy ce2 t v <-> aligned_blockcopy ce1 t v.
+Proof.
+  intros; rewrite /aligned_blockcopy.
+  rewrite cenv_sub_alignof_blockcopy //.
+Qed.
+
+Lemma cenv_sub_mapsto_bytes : forall ce2 ce1 sh t v lv (Hcenv : cenv_sub ce1 ce2),
+  complete_type ce1 t = true ->
+  mapsto_bytes ce2 sh t v lv = mapsto_bytes ce1 sh t v lv.
+Proof.
+  intros; rewrite /mapsto_bytes cenv_sub_sizeof //.
+Qed.
+
+Lemma cenv_sub_mapsto_bytes_ : forall ce2 ce1 sh t v (Hcenv : cenv_sub ce1 ce2),
+  complete_type ce1 t = true ->
+  mapsto_bytes_ ce2 sh t v = mapsto_bytes_ ce1 sh t v.
+Proof.
+  intros; rewrite /mapsto_bytes_; f_equal; extensionality. by apply cenv_sub_mapsto_bytes.
+Qed.
+
+Definition aligned_blockcopy t v := aligned_blockcopy cenv_cs t v.
+Definition mapsto_bytes sh t v lv := mapsto_bytes cenv_cs sh t v lv.
+Definition mapsto_bytes_ sh t v := mapsto_bytes_ cenv_cs sh t v.
+
+Lemma cast_copy : forall t1 t2 v v' (Hcopy : access_mode t2 = By_copy) (Hcast : sem_cast t1 t2 v = Some v'),
+  v' = v.
+Proof.
+  rewrite /sem_cast; intros; destruct t2; try done; simpl in *.
+  - by destruct i, s.
+  - by destruct f.
+  - destruct t1; try done.
+    unfold sem_cast_struct in Hcast.
+    destruct v; try done.
+    if_tac in Hcast; by inv Hcast.
+  - destruct t1; try done.
+    unfold sem_cast_union in Hcast.
+    destruct v; try done.
+    if_tac in Hcast; by inv Hcast.
+Qed.
+
+Lemma semax_store_copy:
+ forall E Delta e1 e2 sh1 sh2 lv P
+   (COPY : access_mode (typeof e1) = By_copy) (COMPLETE : complete_type cenv_cs (typeof e1) = true)
+   (WS : writable0_share sh1) (RS : readable_share sh2) (LEN: Zlength lv = sizeof (typeof e1)),
+   semax OK_spec E Delta
+          (▷ ((tc_lvalue Delta e1 ∧ tc_expr Delta (Ecast e2 (typeof e1))) ∧
+             local (`(aligned_blockcopy (typeof e1)) (eval_lvalue e1)) ∧
+             local (`(aligned_blockcopy (typeof e1)) (eval_expr e2)) ∧
+             (assert_of (`(mapsto_bytes_ sh1 (typeof e1)) (eval_lvalue e1)) ∗
+              assert_of (`(mapsto_bytes sh2 (typeof e1)) (eval_expr e2) `(lv)) ∗ P)))
+          (Sassign e1 e2)
+          (normal_ret_assert (assert_of (`(mapsto_bytes sh1 (typeof e1)) (eval_lvalue e1) `(lv)) ∗
+                              assert_of (`(mapsto_bytes sh2 (typeof e1)) (eval_expr e2) `(lv)) ∗ P)).
+Proof.
+  intros.
+  rewrite semax_unfold; intros; iIntros "? #?" (?? (TC' & ?)) "E Pre"; destruct HGG.
+  rewrite monPred_at_later !monPred_at_and.
+  iApply wp_copy_store; first done.
+  assert (cenv_sub (@cenv_cs CS) psi) by (eapply cenv_sub_trans; eauto).
+  pose proof (typecheck_environ_sub _ _ TS _ TC') as TC.
+  iApply (wp_tc_expr(CS := CS) with "E"); [done..|].
+  iSplit; first by rewrite bi.and_elim_l bi.and_elim_r; auto.
+  iIntros "E" (Htc2).
+  iApply (wp_tc_lvalue(CS := CS) with "E"); [done..|].
+  iSplit; first by rewrite !bi.and_elim_l; auto.
+  iIntros "E" (?? Hbo).
+  iExists _, _, _; do 3 (iSplit => //).
+  { rewrite (@cenv_sub_sizeof _ (@cenv_cs CS)) //. }
+  rewrite !(cenv_sub_aligned_blockcopy psi (@cenv_cs CS)) //.
+  iNext; iSplit.
+  { iDestruct "Pre" as "(_ & %Halign & _)". super_unfold_lift. by rewrite Hbo in Halign. }
+  rewrite /= /liftx /lift /= in Htc2.
+  destruct (tc_force_Some _ _ Htc2) as (? & He2); rewrite !He2 /= in Htc2.
+  pose proof (cast_copy _ _ _ _ COPY He2) as ->.
+  iSplit.
+  { iDestruct "Pre" as "(_ & _ & %Halign & _)". simpl; unfold_lift; rewrite /force_val1 He2 //. }
+  rewrite !monPred_at_sep.
+  iDestruct "Pre" as "(_ & _ & _ & He1 & He2 & P)"; iSplitL "He1".
+  { simpl; unfold_lift; rewrite Hbo (cenv_sub_mapsto_bytes_ _ (@cenv_cs CS)) //. }
+  iSplitL "He2".
+  { simpl; unfold_lift; rewrite /force_val1 He2 (cenv_sub_mapsto_bytes _ (@cenv_cs CS)) //. }
+  iIntros "He1 He2 !>"; simpl tycontext.RA_normal; iFrame.
+  iSplit; last done.
+  rewrite !monPred_at_sep; iFrame; simpl (_ ∗ _); unfold_lift.
+  rewrite /mapsto_bytes. rewrite Hbo !(cenv_sub_mapsto_bytes psi (@cenv_cs CS)) //; iFrame.
+  simpl; unfold_lift. rewrite /force_val1 He2 //.
+Qed.
+
+Lemma semax_store_copy_self:
+ forall E Delta e1 e2 sh lv P (WS : writable0_share sh)
+   (COPY : access_mode (typeof e1) = By_copy) (COMPLETE : complete_type cenv_cs (typeof e1) = true)
+   (LEN: Zlength lv = sizeof (typeof e1)),
+   semax OK_spec E Delta
+          (▷ ((tc_lvalue Delta e1 ∧ tc_expr Delta (Ecast e2 (typeof e1))) ∧
+             local (`(aligned_blockcopy (typeof e1)) (eval_lvalue e1)) ∧
+             local (`eq (eval_lvalue e1) (eval_expr e2)) ∧
+             (assert_of (`(mapsto_bytes sh (typeof e1)) (eval_expr e2) `(lv)) ∗ P)))
+          (Sassign e1 e2)
+          (normal_ret_assert (assert_of (`(mapsto_bytes sh (typeof e1)) (eval_expr e2) `(lv)) ∗ P)).
+Proof.
+  intros.
+  rewrite semax_unfold; intros; iIntros "? #?" (?? (TC' & ?)) "E Pre"; destruct HGG.
+  rewrite monPred_at_later !monPred_at_and.
+  iApply wp_copy_store_self; first done.
+  assert (cenv_sub (@cenv_cs CS) psi) by (eapply cenv_sub_trans; eauto).
+  pose proof (typecheck_environ_sub _ _ TS _ TC') as TC.
+  iApply (wp_tc_expr(CS := CS) with "E"); [done..|].
+  iSplit; first by rewrite bi.and_elim_l bi.and_elim_r; auto.
+  iIntros "E" (Htc2).
+  iApply (wp_tc_lvalue(CS := CS) with "E"); [done..|].
+  iSplit; first by rewrite !bi.and_elim_l; auto.
+  iIntros "E" (?? Hbo).
+  iExists _, _; do 2 (iSplit => //).
+  { rewrite (@cenv_sub_sizeof _ (@cenv_cs CS)) //. }
+  rewrite !(cenv_sub_aligned_blockcopy psi (@cenv_cs CS)) //.
+  iNext; iSplit.
+  { iDestruct "Pre" as "(_ & %Halign & _)". super_unfold_lift. by rewrite Hbo in Halign. }
+  rewrite /= /liftx /lift /= in Htc2.
+  destruct (tc_force_Some _ _ Htc2) as (? & He2); rewrite !He2 /= in Htc2.
+  pose proof (cast_copy _ _ _ _ COPY He2) as ->.
+  iAssert ⌜eval_lvalue(CS := CS) e1 rho = eval_expr(CS := CS) e2 rho⌝ with "[Pre]" as %Heq.
+  { iDestruct "Pre" as "(_ & _ & % & _)". done. }
+  iSplit.
+  { simpl; unfold_lift. rewrite /force_val1 He2 -Heq //. }
+  rewrite monPred_at_sep.
+  iDestruct "Pre" as "(_ & _ & _ & He & P)"; iSplitL "He".
+  { simpl; unfold_lift; rewrite /force_val1 He2 (cenv_sub_mapsto_bytes _ (@cenv_cs CS)) //. }
+  iIntros "He !>"; simpl tycontext.RA_normal; iFrame.
+  iSplit; last done.
+  rewrite !monPred_at_sep; iFrame; simpl; unfold_lift.
+  rewrite /mapsto_bytes. rewrite /force_val1 He2 !(cenv_sub_mapsto_bytes psi (@cenv_cs CS)) //; iFrame.
+Qed.
+
 End extensions.
