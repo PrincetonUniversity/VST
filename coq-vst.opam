@@ -32,12 +32,10 @@ run-test: [
   [make "-j%{jobs}%" "test" "IGNORECOQVERSION=true" "ZLIST=platform" "BITSIZE=64"]
 ]
 depends: [
-  "ocaml"
-  "coq" {>= "8.19" & < "9.2~"}
-  "coq-core" { >= "9.0" }
-  "coq-stdlib" { >= "9.0" }
-  "coq-compcert" {>= "3.15" & < "3.17~"}
-  "coq-vst-zlist" {= "2.13" | = "dev"}
+  "coq-core" {= "9.2.0"} 
+  "rocq-stdlib"
+  "coq-compcert" {>= "3.18" & < "3.19~"}
+  "coq-vst-zlist" {= "2.13"}
   "coq-flocq" {>= "4.2.0" & < "5~"}
 ]
 tags: [
@@ -46,3 +44,7 @@ tags: [
   "logpath:VST"
   "date:2025-11-13"
 ]
+url {
+  src: "https://github.com/PrincetonUniversity/VST/archive/refs/tags/v2.17.tar.gz"
+  checksum: "sha256=31574bf1c1f30120dc3b1d2174391a9dce8f3cfffdcd7e2c3ea5fb9fbeddef09"
+}
