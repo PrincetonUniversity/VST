@@ -853,16 +853,16 @@ Global Instance emp_timeless : Timeless (emp : assert).
 Proof. split => ?; monPred.unseal. rewrite monPred_at_except_0. by iIntros ">?". Qed.
 
 Lemma wp_copy_store: forall E f e1 e2 R, access_mode (typeof e1) = By_copy ->
+  sizeof (typeof e1) = sizeof (typeof e2) ->
   wp_expr ge E f (Ecast e2 (typeof e1)) (λ v2,
       wp_lvalue ge E f e1 (λ '(b, o), let v1 := Vptr b o in
       ∃ sh1 sh2 lv, ⌜writable0_share sh1⌝ ∧ ⌜readable_share sh2⌝ ∧
-       ⌜Zlength lv = sizeof (typeof e1)⌝ ∧
        ▷ (⌜aligned_blockcopy ge (typeof e1) v1⌝ ∧ ⌜aligned_blockcopy ge (typeof e1) v2⌝ ∧
-           ⎡mapsto_bytes_ ge sh1 (typeof e1) v1⎤ ∗ ⎡mapsto_bytes ge sh2 (typeof e1) v2 lv⎤ ∗
-          (⎡mapsto_bytes ge sh1 (typeof e1) v1 lv⎤ -∗ ⎡mapsto_bytes ge sh2 (typeof e1) v2 lv⎤ ={E}=∗ RA_normal R))))
+           ⎡mapsto_bytes_ ge sh1 (typeof e1) v1⎤ ∗ ⎡mapsto_bytes ge sh2 (typeof e2) v2 lv⎤ ∗
+          (⎡mapsto_bytes ge sh1 (typeof e1) v1 lv⎤ -∗ ⎡mapsto_bytes ge sh2 (typeof e2) v2 lv⎤ ={E}=∗ RA_normal R))))
   ⊢ wp E f (Sassign e1 e2) R.
 Proof.
-  intros; rewrite /wp.
+  intros ?????? Heq; rewrite /wp.
   iIntros "H %%% Hk" (????) "? (%Henv & %) %Hty #Hd".
   iApply jsafe_step.
   rewrite /jstep_ex /wp_lvalue /wp_expr.
@@ -870,10 +870,13 @@ Proof.
   iMod (fupd_mask_subseteq E) as "Hclose"; first done.
   iMod ("H" with "Hm [$]") as ">(%v2 & He2 & Hm & ? & H)".
   iMod ("H" with "Hm [$]") as ">(%b & %o & He1 & Hm & ? & H)".
-  iDestruct "H" as (sh1 sh2 lv Hsh1 Hsh2 Hlen) "(>%Halign1 & >%Halign2 & >(%lv1 & Hp1) & >Hp2 & H)".
+  iDestruct "H" as (sh1 sh2 lv Hsh1 Hsh2) "(>%Halign1 & >%Halign2 & >(%lv1 & Hp1) & >Hp2 & H)".
   iAssert ⌜Zlength lv1 = sizeof (typeof e1)⌝ with "[Hp1]" as %Hlen1.
   { by iDestruct "Hp1" as "(% & _)". }
   destruct v2; try by iDestruct "Hp2" as %[].
+  iAssert ⌜Zlength lv = sizeof (typeof e2)⌝ with "[Hp2]" as %Hlen2.
+  { by iDestruct "Hp2" as "(% & _)". }
+  rewrite -Heq in Hlen2.
   iDestruct (mapsto_bytes_load with "[$Hm $Hp2]") as %Hload; eauto.
   iDestruct (mapsto_bytes_can_store _ _ _ _ _ _ lv with "[$Hm $Hp1]") as %(? & Hstore); eauto.
   iMod "Hclose" as "_"; rewrite embed_fupd; iIntros "!>".
@@ -887,6 +890,7 @@ Proof.
     { intros (? & ?); eapply join_writable0_readable; eauto. }
     iPureIntro; econstructor; eauto.
     eapply assign_loc_copy; eauto.
+    2: by rewrite Heq.
     destruct (eq_dec b0 b) as [->|]; last by auto.
     right; right.
     destruct (Z_le_dec (Ptrofs.unsigned i + sizeof (typeof e1)) (Ptrofs.unsigned o)); first by auto.
@@ -898,7 +902,7 @@ Proof.
     rewrite address_conflict.range_overlap_spec; [|lia..].
     rewrite /adr_range; lia. }
   iNext; unshelve iMod (mapsto_bytes_store _ _ _ _ _ _ _ _ _ _ _ Hstore with "[$]") as "(? & Hp)"; first done.
-  { rewrite !Zlength_correct in Hlen Hlen1; lia. }
+  { rewrite !Zlength_correct in Hlen1 Hlen2; lia. }
   iMod (fupd_mask_subseteq E) as "Hclose"; first done.
   iMod ("H" with "Hp Hp2").
   iMod "Hclose" as "_"; iFrame.
@@ -908,15 +912,16 @@ Proof.
 Qed.
 
 Lemma wp_copy_store_self: forall E f e1 e2 R, access_mode (typeof e1) = By_copy ->
+  sizeof (typeof e1) = sizeof (typeof e2) ->
   wp_expr ge E f (Ecast e2 (typeof e1)) (λ v2,
       wp_lvalue ge E f e1 (λ '(b, o), let v1 := Vptr b o in
-      ∃ sh lv, ⌜writable0_share sh⌝ ∧ ⌜Zlength lv = @Ctypes.sizeof (genv_cenv ge) (typeof e1)⌝ ∧
+      ∃ sh lv, ⌜writable0_share sh⌝ ∧
        ▷ (⌜aligned_blockcopy ge (typeof e1) v1⌝ ∧ ⌜v1 = v2⌝ ∧
-           ⎡mapsto_bytes ge sh (typeof e1) v2 lv⎤ ∗
-          (⎡mapsto_bytes ge sh (typeof e1) v2 lv⎤ ={E}=∗ RA_normal R))))
+           ⎡mapsto_bytes ge sh (typeof e2) v2 lv⎤ ∗
+          (⎡mapsto_bytes ge sh (typeof e2) v2 lv⎤ ={E}=∗ RA_normal R))))
   ⊢ wp E f (Sassign e1 e2) R.
 Proof.
-  intros; rewrite /wp.
+  intros ?????? Heq; rewrite /wp.
   iIntros "H %%% Hk" (????) "? (%Henv & %) %Hty #Hd".
   iApply jsafe_step.
   rewrite /jstep_ex /wp_lvalue /wp_expr.
@@ -924,7 +929,10 @@ Proof.
   iMod (fupd_mask_subseteq E) as "Hclose"; first done.
   iMod ("H" with "Hm [$]") as ">(%v2 & He2 & Hm & ? & H)".
   iMod ("H" with "Hm [$]") as ">(%b & %o & He1 & Hm & ? & H)".
-  iDestruct "H" as (sh lv ? Hlen) "(>%Halign & >% & >Hp & H)"; subst.
+  iDestruct "H" as (sh lv ?) "(>%Halign & >% & >Hp & H)"; subst.
+  iAssert ⌜Zlength lv = sizeof (typeof e2)⌝ with "[Hp]" as %Hlen.
+  { by iDestruct "Hp" as "(% & _)". }
+  assert (Zlength lv = sizeof (typeof e1)) by rewrite Heq //.
   iDestruct (mapsto_bytes_load with "[$Hm $Hp]") as %Hload; eauto.
   iDestruct (mapsto_bytes_can_store _ _ _ _ _ lv with "[$Hm $Hp]") as %(? & Hstore); eauto.
   iMod "Hclose" as "_"; rewrite embed_fupd; iIntros "!>".
@@ -932,10 +940,11 @@ Proof.
   iDestruct ("He1" with "[$]") as %He1; iDestruct ("He2" with "[$]") as %He2.
   pose proof (typecheck_var_match_venv _ _ Hty) as Hmatch.
   specialize (He2 Hmatch); inv He2.
-  2: { inv H3. }
+  2: { inv H4. }
   iExists _, _; iSplit.
   { iPureIntro; econstructor; eauto.
-    eapply assign_loc_copy; eauto. }
+    eapply assign_loc_copy; eauto.
+    by rewrite Heq. }
   iNext; iMod (mapsto_bytes_store with "[$]") as "(? & Hp)"; [done..|].
   iMod (fupd_mask_subseteq E) as "Hclose"; first done.
   iMod ("H" with "Hp").

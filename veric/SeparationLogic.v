@@ -492,6 +492,38 @@ Axiom semax_store:
           (normal_ret_assert
                (assert_of (`(mapsto sh (typeof e1)) (eval_lvalue e1) (`force_val (`(sem_cast (typeof e2) (typeof e1)) (eval_expr e2)))) ∗ P)).
 
+Axiom semax_store_copy:
+ forall E Delta e1 e2 sh1 sh2 (lv: list memval) (P: assert),
+   access_mode (typeof e1) = By_copy ->
+   complete_type cenv_cs (typeof e1) = true -> complete_type cenv_cs (typeof e2) = true ->
+   sizeof (typeof e1) = sizeof (typeof e2) ->
+   writable_share sh1 -> readable_share sh2 ->
+   semax E Delta
+          (▷ ((tc_lvalue Delta e1 ∧ tc_expr Delta (Ecast e2 (typeof e1)))  ∧
+             local (`(aligned_blockcopy (typeof e1)) (eval_lvalue e1)) ∧
+             local (`(aligned_blockcopy (typeof e1)) (eval_expr e2)) ∧
+             assert_of (`(mapsto_bytes_ sh1 (typeof e1)) (eval_lvalue e1)) ∗ 
+             assert_of (`(mapsto_bytes sh2 (typeof e2)) (eval_expr e2) `(lv)) ∗ P))
+          (Sassign e1 e2)
+          (normal_ret_assert
+               (assert_of (`(mapsto_bytes sh1 (typeof e1)) (eval_lvalue e1) `(lv)) ∗
+                assert_of (`(mapsto_bytes sh2 (typeof e2)) (eval_expr e2) `(lv)) ∗ P)).
+
+Axiom semax_store_copy_self:
+ forall E Delta e1 e2 sh (lv: list memval) (P: assert),
+   access_mode (typeof e1) = By_copy ->
+   complete_type cenv_cs (typeof e1) = true -> complete_type cenv_cs (typeof e2) = true ->
+   sizeof (typeof e1) = sizeof (typeof e2) ->
+   writable_share sh ->
+   semax E Delta
+          (▷ ((tc_lvalue Delta e1 ∧ tc_expr Delta (Ecast e2 (typeof e1)))  ∧
+             local (`(aligned_blockcopy (typeof e1)) (eval_lvalue e1)) ∧
+             local (`eq (eval_lvalue e1) (eval_expr e2)) ∧
+             assert_of (`(mapsto_bytes sh (typeof e2)) (eval_expr e2) `(lv)) ∗ P))
+          (Sassign e1 e2)
+          (normal_ret_assert
+               (assert_of (`(mapsto_bytes sh (typeof e2)) (eval_expr e2) `(lv)) ∗ P)).
+
 Axiom semax_store_union_hack:
      forall E (Delta : tycontext) (e1 e2 : expr) (t2: type) (ch ch' : memory_chunk) (sh : share) (P : assert),
        (numeric_type (typeof e1) && numeric_type t2)%bool = true ->

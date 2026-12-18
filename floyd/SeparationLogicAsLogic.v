@@ -256,7 +256,24 @@ Inductive semax `{!VSTGS OK_ty Σ} {OK_spec : ext_spec OK_ty} {CS: compspecs} (E
                     (local  ((`decode_encode_val )
                          ((` force_val) ((`(sem_cast (typeof e2) (typeof e1))) (eval_expr e2))) (`ch) (`ch') (`v') )) →
                       (P)))))
-       )
+          ∨ (* copy cases *)
+            (⌜access_mode (typeof e1) = By_copy /\
+             complete_type cenv_cs (typeof e1) = true /\ complete_type cenv_cs (typeof e2) = true /\
+             sizeof (typeof e1) = sizeof (typeof e2)⌝ ∧
+             ((∃ sh1 sh2 lv, ⌜writable_share sh1 /\ readable_share sh2⌝ ∧
+                 ▷ ((tc_lvalue Delta e1 ∧ tc_expr Delta (Ecast e2 (typeof e1)))  ∧
+                  local (`(aligned_blockcopy (typeof e1)) (eval_lvalue e1)) ∧
+                  local (`(aligned_blockcopy (typeof e1)) (eval_expr e2)) ∧
+                  assert_of (`(mapsto_bytes_ sh1 (typeof e1)) (eval_lvalue e1)) ∗ 
+                  assert_of (`(mapsto_bytes sh2 (typeof e2)) (eval_expr e2) `(lv)) ∗
+                  (assert_of (`(mapsto_bytes sh1 (typeof e1)) (eval_lvalue e1) `(lv)) ∗
+                   assert_of (`(mapsto_bytes sh2 (typeof e2)) (eval_expr e2) `(lv)) -∗ P))) ∨
+              (∃ sh lv, ⌜writable_share sh⌝ ∧
+                 ▷ ((tc_lvalue Delta e1 ∧ tc_expr Delta (Ecast e2 (typeof e1)))  ∧
+                  local (`(aligned_blockcopy (typeof e1)) (eval_lvalue e1)) ∧
+                  local (`eq (eval_lvalue e1) (eval_expr e2)) ∧
+                  assert_of (`(mapsto_bytes sh (typeof e2)) (eval_expr e2) `(lv)) ∗
+                  (assert_of (`(mapsto_bytes sh (typeof e2)) (eval_expr e2) `(lv)) -∗ P))))))
         (Sassign e1 e2) (normal_ret_assert P)
 | semax_skip: forall P, semax E Delta P Sskip (normal_ret_assert P)
 | semax_builtin: forall P opt ext tl el, semax E Delta False (Sbuiltin opt ext tl el) P
@@ -573,6 +590,23 @@ Lemma semax_assign_inv: forall E Delta e1 e2 P Q,
                       (local  ((`decode_encode_val )
                          ((` force_val) ((`(sem_cast (typeof e2) (typeof e1))) (eval_expr e2))) (`ch) (`ch') (`v') )) →
                       (|={E}=> RA_normal Q)))))
+          ∨ (⌜access_mode (typeof e1) = By_copy /\
+             complete_type cenv_cs (typeof e1) = true /\ complete_type cenv_cs (typeof e2) = true /\
+             sizeof (typeof e1) = sizeof (typeof e2)⌝ ∧
+             ((∃ sh1 sh2 lv, ⌜writable_share sh1 /\ readable_share sh2⌝ ∧
+                 ▷ ((tc_lvalue Delta e1 ∧ tc_expr Delta (Ecast e2 (typeof e1)))  ∧
+                  local (`(aligned_blockcopy (typeof e1)) (eval_lvalue e1)) ∧
+                  local (`(aligned_blockcopy (typeof e1)) (eval_expr e2)) ∧
+                  assert_of (`(mapsto_bytes_ sh1 (typeof e1)) (eval_lvalue e1)) ∗ 
+                  assert_of (`(mapsto_bytes sh2 (typeof e2)) (eval_expr e2) `(lv)) ∗
+                  (assert_of (`(mapsto_bytes sh1 (typeof e1)) (eval_lvalue e1) `(lv)) ∗
+                   assert_of (`(mapsto_bytes sh2 (typeof e2)) (eval_expr e2) `(lv)) -∗ |={E}=> RA_normal Q))) ∨
+              (∃ sh lv, ⌜writable_share sh⌝ ∧
+                 ▷ ((tc_lvalue Delta e1 ∧ tc_expr Delta (Ecast e2 (typeof e1)))  ∧
+                  local (`(aligned_blockcopy (typeof e1)) (eval_lvalue e1)) ∧
+                  local (`eq (eval_lvalue e1) (eval_expr e2)) ∧
+                  assert_of (`(mapsto_bytes sh (typeof e2)) (eval_expr e2) `(lv)) ∗
+                  (assert_of (`(mapsto_bytes sh (typeof e2)) (eval_expr e2) `(lv)) -∗ |={E}=> RA_normal Q)))))
        ).
 Proof.
   intros.
@@ -580,29 +614,12 @@ Proof.
   induction H; try solve [inv H0].
   + inv H0.
     reduce2derives.
-    apply bi.or_mono.
-    - apply bi.exist_mono; intro sh.
-      apply bi.and_mono; auto.
-      apply bi.later_mono; auto.
-      apply bi.and_mono; auto.
-      apply bi.sep_mono; auto.
-      apply bi.wand_mono; auto.
-    - apply bi.exist_mono; intro t2.
-      apply bi.exist_mono; intro ch.
-      apply bi.exist_mono; intro ch'.
-      apply bi.exist_mono; intro sh.
-      apply bi.and_mono; auto.
-      apply bi.later_mono; auto.
-      apply bi.and_mono; auto.
-      apply bi.sep_mono; auto.
-      apply bi.forall_mono; intros v'.
-      apply bi.wand_mono; auto.
-      apply bi.impl_mono; auto.
+    repeat f_equiv; auto.
   + subst c.
     derives_rewrite -> H.
     derives_rewrite -> (IHsemax eq_refl).
     reduceR.
-    apply orp_ENTAILL.
+    apply orp_ENTAILL, orp_ENTAILL.
     - apply exp_ENTAILL; intro sh.
       apply andp_ENTAILL; [reduceLL; apply ENTAIL_refl |].
       apply later_ENTAILL.
@@ -622,17 +639,29 @@ Proof.
       apply wand_ENTAILL; [reduceLL; apply ENTAIL_refl |].
       apply imp_ENTAILL; [reduceLL; apply ENTAIL_refl |].
       apply derives_full_fupd_left, H1.
+    - apply andp_ENTAILL; [reduceLL; apply ENTAIL_refl |].
+      apply orp_ENTAILL.
+      * repeat (apply exp_ENTAILL; intro).
+        apply andp_ENTAILL; [reduceLL; apply ENTAIL_refl |].
+        apply later_ENTAILL; repeat (apply andp_ENTAILL; [reduceLL; apply ENTAIL_refl |]).
+        repeat (apply sepcon_ENTAILL; [reduceLL; apply ENTAIL_refl |]).
+        apply wand_ENTAILL; [reduceLL; apply ENTAIL_refl |].
+        apply derives_full_fupd_left, H1.
+      * repeat (apply exp_ENTAILL; intro).
+        apply andp_ENTAILL; [reduceLL; apply ENTAIL_refl |].
+        apply later_ENTAILL; repeat (apply andp_ENTAILL; [reduceLL; apply ENTAIL_refl |]).
+        repeat (apply sepcon_ENTAILL; [reduceLL; apply ENTAIL_refl |]).
+        apply wand_ENTAILL; [reduceLL; apply ENTAIL_refl |].
+        apply derives_full_fupd_left, H1.
   + iIntros "H".
     iMod (fupd_mask_subseteq E') as "Hmask"; first done.
     iMod (IHsemax with "H") as "H"; first done.
     iMod "Hmask" as "_"; iIntros "!>".
-    iDestruct "H" as "[(% & % & H) | (% & % & % & % & % & H)]"; [iLeft | iRight].
-    - iExists _; iSplit; first done.
-      rewrite fupd_mask_mono //.
-    - iExists _, _, _, _; iSplit; first done.
-      iNext; iApply (bi.and_mono with "H"); first done.
-      iIntros "($ & ?)" (?).
-      rewrite -(fupd_mask_mono E' E) //.
+    iStopProof; do 8 f_equiv.
+    - by apply fupd_mask_mono.
+    - do 10 f_equiv; by apply fupd_mask_mono.
+    - do 10 f_equiv; by apply fupd_mask_mono.
+    - do 7 f_equiv; by apply fupd_mask_mono.
 Qed.
 
 Lemma tc_fn_return_temp_guard_opt: forall ret retsig Delta,
@@ -1364,6 +1393,14 @@ Module StoreF := StoreB2F (DeepEmbeddedDef) (Conseq) (StoreB).
 
 Definition semax_store := @StoreF.semax_store_forward.
 
+Module StoreCopyB := Sassign2StoreCopy (DeepEmbeddedDef) (Conseq) (Sassign).
+
+Module StoreCopyF := StoreCopyB2F (DeepEmbeddedDef) (Conseq) (StoreCopyB).
+
+Definition semax_store_copy := @StoreCopyF.semax_store_copy_forward.
+
+Definition semax_store_copy_self := @StoreCopyF.semax_store_copy_self_forward.
+
 Definition semax_skip := @AuxDefs.semax_skip.
 
 Definition semax_conseq := @AuxDefs.semax_conseq.
@@ -1619,7 +1656,7 @@ Proof.
       * apply ENTAIL_refl.
       * apply ENTAIL_refl.
   + eapply semax_pre; [| apply AuxDefs.semax_store_store_union_hack_backward].
-    apply orp_ENTAIL.
+    apply orp_ENTAIL, orp_ENTAIL.
     - apply exp_ENTAIL; intro sh.
       apply andp_ENTAIL; [apply ENTAIL_refl |].
       apply later_ENTAIL.
@@ -1645,6 +1682,20 @@ Proof.
       * unfold local, lift1; normalize.
         eapply Clight_assert_lemmas.tc_expr_sub; eauto.
         eapply semax_lemmas.typecheck_environ_sub; eauto.
+    - apply andp_ENTAIL; [apply ENTAIL_refl |].
+      apply orp_ENTAIL.
+      * repeat (apply exp_ENTAIL; intro).
+        apply andp_ENTAIL; [apply ENTAIL_refl |].
+        apply later_ENTAIL, andp_ENTAIL; [| apply ENTAIL_refl].
+        apply andp_ENTAIL; unfold local, lift1; normalize;
+          [apply Clight_assert_lemmas.tc_lvalue_sub | apply Clight_assert_lemmas.tc_expr_sub]; auto;
+          eapply semax_lemmas.typecheck_environ_sub; eauto.
+      * repeat (apply exp_ENTAIL; intro).
+        apply andp_ENTAIL; [apply ENTAIL_refl |].
+        apply later_ENTAIL, andp_ENTAIL; [| apply ENTAIL_refl].
+        apply andp_ENTAIL; unfold local, lift1; normalize;
+          [apply Clight_assert_lemmas.tc_lvalue_sub | apply Clight_assert_lemmas.tc_expr_sub]; auto;
+          eapply semax_lemmas.typecheck_environ_sub; eauto.
   + apply AuxDefs.semax_skip.
   + apply AuxDefs.semax_builtin.
   + apply AuxDefs.semax_label; intuition auto.
@@ -1916,7 +1967,7 @@ Proof.
       rewrite /lift1 !monPred_at_absorbingly /=; unfold_lift; rewrite He1 //. }
   + eapply semax_pre, AuxDefs.semax_store_store_union_hack_backward.
     split => rho; monPred.unseal. apply bi.pure_elim_l; intros TEDelta.
-    apply bi.or_mono.
+    apply bi.or_mono, bi.or_mono.
     * apply bi.exist_mono; intros sh. apply bi.and_mono; first done. apply bi.later_mono.
       apply bi.and_intro.
       { rewrite bi.and_elim_l. apply bi.and_mono. apply tc_lvalue_cspecs_sub; trivial. apply tc_expr_cspecs_sub; trivial. }
@@ -1945,6 +1996,42 @@ Proof.
       unfold_lift; rewrite He1; iDestruct "H" as "($ & H)".
       iIntros (?? [=]) "?"; iIntros (? [=] ?); subst. rewrite -He1; iApply ("H" with "[%] [$]"); try done.
       rewrite /lift1 /= He2 //.
+    * apply bi.pure_elim_l; intros (? & ? & ? & ?).
+      apply bi.and_intro; first apply bi.pure_intro.
+      { split; first done.
+        do 2 (split; [by apply (complete_type_cspecs_sub CSUB)|]).
+        destruct CSUB as [CSUB _].
+        rewrite !(cenv_sub_sizeof CSUB) //. }
+      do 7 f_equiv.
+      -- do 2 f_equiv. apply bi.and_intro.
+         { rewrite bi.and_elim_l; f_equiv; [apply tc_lvalue_cspecs_sub | apply tc_expr_cspecs_sub]; trivial. }
+         iIntros "H"; iAssert (⌜@eval_lvalue CS e1 rho = @eval_lvalue CS' e1 rho⌝ ∧ ⌜@eval_expr CS e2 rho = @eval_expr CS' e2 rho⌝) as "(%He1 & %He2)".
+         { rewrite bi.and_elim_l. iApply (bi.and_mono with "H").
+           apply lvalue_cspecs_sub; trivial.
+           etrans; last by apply rvalue_cspecs_sub.
+           rewrite denote_tc_assert_andp. simpl. solve_andp. }
+         iStopProof; unfold_lift; rewrite bi.and_elim_r He1 He2.
+         destruct CSUB as [CSUB _].
+         rewrite /aligned_blockcopy !(cenv_sub_aligned_blockcopy _ _ _ _ CSUB) //.
+         rewrite /mapsto_bytes !(cenv_sub_mapsto_bytes _ _ _ _ _ _ CSUB) //.
+         rewrite /mapsto_bytes_ !(cenv_sub_mapsto_bytes_ _ _ _ _ _ CSUB) //.
+         do 6 f_equiv.
+         iIntros "H" ([=]); iSpecialize ("H" with "[//]").
+         subst; rewrite He1 He2 /mapsto_bytes !(cenv_sub_mapsto_bytes _ _ _ _ _ _ CSUB) //.
+      -- apply bi.and_intro.
+         { rewrite bi.and_elim_l; f_equiv; [apply tc_lvalue_cspecs_sub | apply tc_expr_cspecs_sub]; trivial. }
+         iIntros "H"; iAssert (⌜@eval_lvalue CS e1 rho = @eval_lvalue CS' e1 rho⌝ ∧ ⌜@eval_expr CS e2 rho = @eval_expr CS' e2 rho⌝) as "(%He1 & %He2)".
+         { rewrite bi.and_elim_l. iApply (bi.and_mono with "H").
+           apply lvalue_cspecs_sub; trivial.
+           etrans; last by apply rvalue_cspecs_sub.
+           rewrite denote_tc_assert_andp. simpl. solve_andp. }
+         iStopProof; unfold_lift; rewrite bi.and_elim_r He1 He2.
+         destruct CSUB as [CSUB _].
+         rewrite /aligned_blockcopy !(cenv_sub_aligned_blockcopy _ _ _ _ CSUB) //.
+         rewrite /mapsto_bytes !(cenv_sub_mapsto_bytes _ _ _ _ _ _ CSUB) //.
+         do 5 f_equiv.
+         iIntros "H" ([=]); iSpecialize ("H" with "[//]").
+         subst; rewrite He2 /mapsto_bytes !(cenv_sub_mapsto_bytes _ _ _ _ _ _ CSUB) //.
   + apply AuxDefs.semax_skip.
   + apply AuxDefs.semax_builtin.
   + apply AuxDefs.semax_label; auto.
@@ -2123,8 +2210,8 @@ Proof.
   + eapply semax_pre_post, AuxDefs.semax_store_store_union_hack_backward;
       try solve [simpl; intros; rewrite bi.and_elim_r //; iIntros "[]"].
     rewrite bi.and_elim_r.
-    rewrite bi.sep_or_r.
-    apply bi.or_mono.
+    rewrite !bi.sep_or_r.
+    apply bi.or_mono, bi.or_mono.
     - rewrite bi.sep_exist_r; apply bi.exist_mono; intros sh.
       iIntros "(($ & H) & ?)".
       iNext.
@@ -2140,6 +2227,14 @@ Proof.
       repeat (iSplit; first rewrite bi.and_elim_l //; rewrite bi.and_elim_r).
       iDestruct "H" as "($ & H)"; iIntros (?) "??".
       iFrame; iApply ("H" with "[$]"); auto.
+    - apply bi.and_intro; first by iIntros "(($ & H) & ?)".
+      rewrite bi.and_elim_r.
+      rewrite !bi.sep_or_r.
+      apply bi.or_mono.
+      * repeat (rewrite bi.sep_exist_r; apply bi.exist_mono; intro).
+        by iIntros "(($ & H) & $)".
+      * repeat (rewrite bi.sep_exist_r; apply bi.exist_mono; intro).
+        by iIntros "(($ & H) & $)".
   + eapply semax_post, AuxDefs.semax_skip; try solve [simpl; intros; rewrite bi.and_elim_r //; iIntros "[]"].
   + eapply semax_pre, AuxDefs.semax_builtin.
     iIntros "(_ & [] & _)".

@@ -123,13 +123,24 @@ Definition semax_store_union_hack_forward := @MinimumLogic.semax_store_union_hac
 
 End StoreUnionHackF.
 
+Module StoreCopyF: CLIGHT_SEPARATION_HOARE_LOGIC_STORE_COPY_FORWARD with Module CSHL_Def := Def.
+
+Module CSHL_Def := Def.
+  
+Definition semax_store_copy_forward := @MinimumLogic.semax_store_copy.
+Definition semax_store_copy_self_forward := @MinimumLogic.semax_store_copy_self.
+
+End StoreCopyF.
+
 Module StoreUnionHackB := StoreUnionHackF2B (Def) (Conseq) (MinimumLogic) (StoreUnionHackF).
+
+Module StoreCopyB := StoreCopyF2B (Def) (Conseq) (MinimumLogic) (StoreCopyF).
 
 Module Extr : CLIGHT_SEPARATION_HOARE_LOGIC_EXTRACTION with Module CSHL_Def := Def := MinimumLogic.
 
 Module Sset := ToSset (Def) (Conseq) (Extr) (SetB) (PtrCmpB) (LoadB) (CastLoadB).
 
-Module Sassign := ToSassign (Def) (Conseq) (Extr) (StoreB) (StoreUnionHackB).
+Module Sassign := ToSassign (Def) (Conseq) (Extr) (StoreB) (StoreUnionHackB) (StoreCopyB).
 
 Section mpred.
 

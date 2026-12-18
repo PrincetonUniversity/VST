@@ -1003,6 +1003,200 @@ Qed.
 
 End StoreUnionHackB2F.
 
+Module Type CLIGHT_SEPARATION_HOARE_LOGIC_STORE_COPY_FORWARD.
+
+Declare Module CSHL_Def: CLIGHT_SEPARATION_HOARE_LOGIC_DEF.
+
+Import CSHL_Def.
+
+Axiom semax_store_copy_forward:
+  forall `{!VSTGS OK_ty Σ} {OK_spec : ext_spec OK_ty} {CS: compspecs} E (Delta: tycontext),
+ forall e1 e2 sh1 sh2 lv P,
+   access_mode (typeof e1) = By_copy ->
+   complete_type cenv_cs (typeof e1) = true -> complete_type cenv_cs (typeof e2) = true ->
+   sizeof (typeof e1) = sizeof (typeof e2) ->
+   writable_share sh1 -> readable_share sh2 ->
+   semax E Delta
+          (▷ ((tc_lvalue Delta e1 ∧ tc_expr Delta (Ecast e2 (typeof e1)))  ∧
+             local (`(aligned_blockcopy (typeof e1)) (eval_lvalue e1)) ∧
+             local (`(aligned_blockcopy (typeof e1)) (eval_expr e2)) ∧
+             assert_of (`(mapsto_bytes_ sh1 (typeof e1)) (eval_lvalue e1)) ∗ 
+             assert_of (`(mapsto_bytes sh2 (typeof e2)) (eval_expr e2) `(lv)) ∗ P))
+          (Sassign e1 e2)
+          (normal_ret_assert
+               (assert_of (`(mapsto_bytes sh1 (typeof e1)) (eval_lvalue e1) `(lv)) ∗
+                assert_of (`(mapsto_bytes sh2 (typeof e2)) (eval_expr e2) `(lv)) ∗ P)).
+
+Axiom semax_store_copy_self_forward:
+  forall `{!VSTGS OK_ty Σ} {OK_spec : ext_spec OK_ty} {CS: compspecs} E (Delta: tycontext),
+ forall e1 e2 sh lv P,
+   access_mode (typeof e1) = By_copy ->
+   complete_type cenv_cs (typeof e1) = true -> complete_type cenv_cs (typeof e2) = true ->
+   sizeof (typeof e1) = sizeof (typeof e2) ->
+   writable_share sh ->
+   semax E Delta
+          (▷ ((tc_lvalue Delta e1 ∧ tc_expr Delta (Ecast e2 (typeof e1)))  ∧
+             local (`(aligned_blockcopy (typeof e1)) (eval_lvalue e1)) ∧
+             local (`eq (eval_lvalue e1) (eval_expr e2)) ∧
+             assert_of (`(mapsto_bytes sh (typeof e2)) (eval_expr e2) `(lv)) ∗ P))
+          (Sassign e1 e2)
+          (normal_ret_assert
+               (assert_of (`(mapsto_bytes sh (typeof e2)) (eval_expr e2) `(lv)) ∗ P)).
+
+End CLIGHT_SEPARATION_HOARE_LOGIC_STORE_COPY_FORWARD.
+
+Module Type CLIGHT_SEPARATION_HOARE_LOGIC_STORE_COPY_BACKWARD.
+
+Declare Module CSHL_Def: CLIGHT_SEPARATION_HOARE_LOGIC_DEF.
+
+Import CSHL_Def.
+
+Axiom semax_store_copy_backward:
+ forall `{!VSTGS OK_ty Σ} {OK_spec : ext_spec OK_ty} {CS: compspecs} E (Delta: tycontext) e1 e2 P,
+   semax E Delta
+          (⌜access_mode (typeof e1) = By_copy /\
+             complete_type cenv_cs (typeof e1) = true /\ complete_type cenv_cs (typeof e2) = true /\
+             sizeof (typeof e1) = sizeof (typeof e2)⌝ ∧
+             ((∃ sh1 sh2 lv, ⌜writable_share sh1 /\ readable_share sh2⌝ ∧
+                 ▷ ((tc_lvalue Delta e1 ∧ tc_expr Delta (Ecast e2 (typeof e1)))  ∧
+                  local (`(aligned_blockcopy (typeof e1)) (eval_lvalue e1)) ∧
+                  local (`(aligned_blockcopy (typeof e1)) (eval_expr e2)) ∧
+                  assert_of (`(mapsto_bytes_ sh1 (typeof e1)) (eval_lvalue e1)) ∗ 
+                  assert_of (`(mapsto_bytes sh2 (typeof e2)) (eval_expr e2) `(lv)) ∗
+                  (assert_of (`(mapsto_bytes sh1 (typeof e1)) (eval_lvalue e1) `(lv)) ∗
+                   assert_of (`(mapsto_bytes sh2 (typeof e2)) (eval_expr e2) `(lv)) -∗ P))) ∨
+              (∃ sh lv, ⌜writable_share sh⌝ ∧
+                 ▷ ((tc_lvalue Delta e1 ∧ tc_expr Delta (Ecast e2 (typeof e1)))  ∧
+                  local (`(aligned_blockcopy (typeof e1)) (eval_lvalue e1)) ∧
+                  local (`eq (eval_lvalue e1) (eval_expr e2)) ∧
+                  assert_of (`(mapsto_bytes sh (typeof e2)) (eval_expr e2) `(lv)) ∗
+                  (assert_of (`(mapsto_bytes sh (typeof e2)) (eval_expr e2) `(lv)) -∗ P)))))
+          (Sassign e1 e2)
+          (normal_ret_assert P).
+
+End CLIGHT_SEPARATION_HOARE_LOGIC_STORE_COPY_BACKWARD.
+
+Module StoreCopyF2B
+       (Def: CLIGHT_SEPARATION_HOARE_LOGIC_DEF)
+       (Conseq: CLIGHT_SEPARATION_HOARE_LOGIC_CONSEQUENCE with Module CSHL_Def := Def)
+       (Extr: CLIGHT_SEPARATION_HOARE_LOGIC_EXTRACTION with Module CSHL_Def := Def)
+       (StoreCopyF: CLIGHT_SEPARATION_HOARE_LOGIC_STORE_COPY_FORWARD with Module CSHL_Def := Def):
+       CLIGHT_SEPARATION_HOARE_LOGIC_STORE_COPY_BACKWARD with Module CSHL_Def := Def.
+
+Module CSHL_Def := Def.
+Module ConseqFacts := GenConseqFacts (Def) (Conseq).
+Module ExtrFacts := GenExtrFacts (Def) (Conseq) (Extr).
+Import Def.
+Import Conseq.
+Import ConseqFacts.
+Import Extr.
+Import ExtrFacts.
+Import StoreCopyF.
+
+Theorem semax_store_copy_backward: forall `{!VSTGS OK_ty Σ} {OK_spec : ext_spec OK_ty} {CS: compspecs} E (Delta: tycontext) e1 e2 P,
+   semax E Delta
+          (⌜access_mode (typeof e1) = By_copy /\
+             complete_type cenv_cs (typeof e1) = true /\ complete_type cenv_cs (typeof e2) = true /\
+             sizeof (typeof e1) = sizeof (typeof e2)⌝ ∧
+             ((∃ sh1 sh2 lv, ⌜writable_share sh1 /\ readable_share sh2⌝ ∧
+                 ▷ ((tc_lvalue Delta e1 ∧ tc_expr Delta (Ecast e2 (typeof e1)))  ∧
+                  local (`(aligned_blockcopy (typeof e1)) (eval_lvalue e1)) ∧
+                  local (`(aligned_blockcopy (typeof e1)) (eval_expr e2)) ∧
+                  assert_of (`(mapsto_bytes_ sh1 (typeof e1)) (eval_lvalue e1)) ∗ 
+                  assert_of (`(mapsto_bytes sh2 (typeof e2)) (eval_expr e2) `(lv)) ∗
+                  (assert_of (`(mapsto_bytes sh1 (typeof e1)) (eval_lvalue e1) `(lv)) ∗
+                   assert_of (`(mapsto_bytes sh2 (typeof e2)) (eval_expr e2) `(lv)) -∗ P))) ∨
+              (∃ sh lv, ⌜writable_share sh⌝ ∧
+                 ▷ ((tc_lvalue Delta e1 ∧ tc_expr Delta (Ecast e2 (typeof e1)))  ∧
+                  local (`(aligned_blockcopy (typeof e1)) (eval_lvalue e1)) ∧
+                  local (`eq (eval_lvalue e1) (eval_expr e2)) ∧
+                  assert_of (`(mapsto_bytes sh (typeof e2)) (eval_expr e2) `(lv)) ∗
+                  (assert_of (`(mapsto_bytes sh (typeof e2)) (eval_expr e2) `(lv)) -∗ P)))))
+          (Sassign e1 e2)
+          (normal_ret_assert P).
+Proof.
+  intros.
+  apply semax_extract_prop; intros (? & ? & ? & ?).
+  apply semax_orp.
+  + repeat (eapply semax_post'; [.. | eapply (semax_extract_exists _ _ _ _ _ (normal_ret_assert P))];
+      [rewrite bi.and_elim_r // | intros]).
+    apply semax_extract_prop; intros (? & ?).
+    eapply semax_post', semax_store_copy_forward; auto.
+    iIntros "(_ & ? & ? & H)".
+    by iApply "H"; iFrame.
+  + repeat (eapply semax_post'; [.. | eapply (semax_extract_exists _ _ _ _ _ (normal_ret_assert P))];
+      [rewrite bi.and_elim_r // | intros]).
+    apply semax_extract_prop; intros ?.
+    eapply semax_post', semax_store_copy_self_forward; auto.
+    iIntros "(_ & ? & H)".
+    by iApply "H"; iFrame.
+Qed.
+
+End StoreCopyF2B.
+
+Module StoreCopyB2F
+       (Def: CLIGHT_SEPARATION_HOARE_LOGIC_DEF)
+       (Conseq: CLIGHT_SEPARATION_HOARE_LOGIC_CONSEQUENCE with Module CSHL_Def := Def)
+       (StoreCopyB: CLIGHT_SEPARATION_HOARE_LOGIC_STORE_COPY_BACKWARD with Module CSHL_Def := Def):
+       CLIGHT_SEPARATION_HOARE_LOGIC_STORE_COPY_FORWARD with Module CSHL_Def := Def.
+
+Module CSHL_Def := Def.
+Module ConseqFacts := GenConseqFacts (Def) (Conseq).
+Import Def.
+Import Conseq.
+Import ConseqFacts.
+Import StoreCopyB.
+
+Theorem semax_store_copy_forward:
+  forall `{!VSTGS OK_ty Σ} {OK_spec : ext_spec OK_ty} {CS: compspecs} E (Delta: tycontext) e1 e2 sh1 sh2 lv P,
+   access_mode (typeof e1) = By_copy ->
+   complete_type cenv_cs (typeof e1) = true -> complete_type cenv_cs (typeof e2) = true ->
+   sizeof (typeof e1) = sizeof (typeof e2) ->
+   writable_share sh1 -> readable_share sh2 ->
+   semax E Delta
+          (▷ ((tc_lvalue Delta e1 ∧ tc_expr Delta (Ecast e2 (typeof e1)))  ∧
+             local (`(aligned_blockcopy (typeof e1)) (eval_lvalue e1)) ∧
+             local (`(aligned_blockcopy (typeof e1)) (eval_expr e2)) ∧
+             assert_of (`(mapsto_bytes_ sh1 (typeof e1)) (eval_lvalue e1)) ∗ 
+             assert_of (`(mapsto_bytes sh2 (typeof e2)) (eval_expr e2) `(lv)) ∗ P))
+          (Sassign e1 e2)
+          (normal_ret_assert
+               (assert_of (`(mapsto_bytes sh1 (typeof e1)) (eval_lvalue e1) `(lv)) ∗
+                assert_of (`(mapsto_bytes sh2 (typeof e2)) (eval_expr e2) `(lv)) ∗ P)).
+Proof.
+  intros.
+  eapply semax_pre; [| apply semax_store_copy_backward].
+  iIntros "(_ & H)"; iSplit => //.
+  iLeft; iExists sh1, sh2, lv; iSplit => //.
+  iStopProof; repeat f_equiv.
+  iIntros "$ $".
+Qed.
+
+Theorem semax_store_copy_self_forward:
+  forall `{!VSTGS OK_ty Σ} {OK_spec : ext_spec OK_ty} {CS: compspecs} E (Delta: tycontext) e1 e2 sh lv P,
+   access_mode (typeof e1) = By_copy ->
+   complete_type cenv_cs (typeof e1) = true -> complete_type cenv_cs (typeof e2) = true ->
+   sizeof (typeof e1) = sizeof (typeof e2) ->
+   writable_share sh ->
+   semax E Delta
+          (▷ ((tc_lvalue Delta e1 ∧ tc_expr Delta (Ecast e2 (typeof e1)))  ∧
+             local (`(aligned_blockcopy (typeof e1)) (eval_lvalue e1)) ∧
+             local (`eq (eval_lvalue e1) (eval_expr e2)) ∧
+             assert_of (`(mapsto_bytes sh (typeof e2)) (eval_expr e2) `(lv)) ∗ P))
+          (Sassign e1 e2)
+          (normal_ret_assert
+               (assert_of (`(mapsto_bytes sh (typeof e2)) (eval_expr e2) `(lv)) ∗ P)).
+Proof.
+  intros.
+  eapply semax_pre; [| apply semax_store_copy_backward].
+  iIntros "(_ & H)"; iSplit => //.
+  iRight; iExists sh, lv; iSplit => //.
+  iStopProof; repeat f_equiv.
+  iIntros "$ $".
+Qed.
+
+End StoreCopyB2F.
+
 Module Type CLIGHT_SEPARATION_HOARE_LOGIC_SASSIGN_BACKWARD.
 
 Declare Module CSHL_Def: CLIGHT_SEPARATION_HOARE_LOGIC_DEF.
@@ -1030,6 +1224,24 @@ Axiom semax_store_store_union_hack_backward: forall `{!VSTGS OK_ty Σ} {OK_spec 
                     (local  ((`decode_encode_val )
                          ((` force_val) ((`(sem_cast (typeof e2) (typeof e1))) (eval_expr e2))) (`ch) (`ch') (`v') )) →
                       (P)))))
+          ∨ (* copy cases *)
+            (⌜access_mode (typeof e1) = By_copy /\
+             complete_type cenv_cs (typeof e1) = true /\ complete_type cenv_cs (typeof e2) = true /\
+             sizeof (typeof e1) = sizeof (typeof e2)⌝ ∧
+             ((∃ sh1 sh2 lv, ⌜writable_share sh1 /\ readable_share sh2⌝ ∧
+                 ▷ ((tc_lvalue Delta e1 ∧ tc_expr Delta (Ecast e2 (typeof e1)))  ∧
+                  local (`(aligned_blockcopy (typeof e1)) (eval_lvalue e1)) ∧
+                  local (`(aligned_blockcopy (typeof e1)) (eval_expr e2)) ∧
+                  assert_of (`(mapsto_bytes_ sh1 (typeof e1)) (eval_lvalue e1)) ∗ 
+                  assert_of (`(mapsto_bytes sh2 (typeof e2)) (eval_expr e2) `(lv)) ∗
+                  (assert_of (`(mapsto_bytes sh1 (typeof e1)) (eval_lvalue e1) `(lv)) ∗
+                   assert_of (`(mapsto_bytes sh2 (typeof e2)) (eval_expr e2) `(lv)) -∗ P))) ∨
+              (∃ sh lv, ⌜writable_share sh⌝ ∧
+                 ▷ ((tc_lvalue Delta e1 ∧ tc_expr Delta (Ecast e2 (typeof e1)))  ∧
+                  local (`(aligned_blockcopy (typeof e1)) (eval_lvalue e1)) ∧
+                  local (`eq (eval_lvalue e1) (eval_expr e2)) ∧
+                  assert_of (`(mapsto_bytes sh (typeof e2)) (eval_expr e2) `(lv)) ∗
+                  (assert_of (`(mapsto_bytes sh (typeof e2)) (eval_expr e2) `(lv)) -∗ P)))))
        )
         (Sassign e1 e2) (normal_ret_assert P).
 
@@ -1040,7 +1252,8 @@ Module ToSassign
        (Conseq: CLIGHT_SEPARATION_HOARE_LOGIC_CONSEQUENCE with Module CSHL_Def := Def)
        (Extr: CLIGHT_SEPARATION_HOARE_LOGIC_EXTRACTION with Module CSHL_Def := Def)
        (StoreB: CLIGHT_SEPARATION_HOARE_LOGIC_STORE_BACKWARD with Module CSHL_Def := Def)
-       (StoreUnionHackB: CLIGHT_SEPARATION_HOARE_LOGIC_STORE_UNION_HACK_BACKWARD with Module CSHL_Def := Def):
+       (StoreUnionHackB: CLIGHT_SEPARATION_HOARE_LOGIC_STORE_UNION_HACK_BACKWARD with Module CSHL_Def := Def)
+       (StoreCopyB: CLIGHT_SEPARATION_HOARE_LOGIC_STORE_COPY_BACKWARD with Module CSHL_Def := Def):
        CLIGHT_SEPARATION_HOARE_LOGIC_SASSIGN_BACKWARD with Module CSHL_Def := Def.
 
 Module CSHL_Def := Def.
@@ -1052,6 +1265,7 @@ Import Conseq.
 Import ConseqFacts.
 Import StoreB.
 Import StoreUnionHackB.
+Import StoreCopyB.
 Import ExtrFacts.
 
 Theorem semax_store_store_union_hack_backward: forall `{!VSTGS OK_ty Σ} {OK_spec : ext_spec OK_ty} {CS: compspecs} E (Delta: tycontext),
@@ -1075,13 +1289,32 @@ Theorem semax_store_store_union_hack_backward: forall `{!VSTGS OK_ty Σ} {OK_spe
                     (local  ((`decode_encode_val )
                          ((` force_val) ((`(sem_cast (typeof e2) (typeof e1))) (eval_expr e2))) (`ch) (`ch') (`v') )) →
                       (P)))))
+          ∨ (* copy cases *)
+            (⌜access_mode (typeof e1) = By_copy /\
+             complete_type cenv_cs (typeof e1) = true /\ complete_type cenv_cs (typeof e2) = true /\
+             sizeof (typeof e1) = sizeof (typeof e2)⌝ ∧
+             ((∃ sh1 sh2 lv, ⌜writable_share sh1 /\ readable_share sh2⌝ ∧
+                 ▷ ((tc_lvalue Delta e1 ∧ tc_expr Delta (Ecast e2 (typeof e1)))  ∧
+                  local (`(aligned_blockcopy (typeof e1)) (eval_lvalue e1)) ∧
+                  local (`(aligned_blockcopy (typeof e1)) (eval_expr e2)) ∧
+                  assert_of (`(mapsto_bytes_ sh1 (typeof e1)) (eval_lvalue e1)) ∗ 
+                  assert_of (`(mapsto_bytes sh2 (typeof e2)) (eval_expr e2) `(lv)) ∗
+                  (assert_of (`(mapsto_bytes sh1 (typeof e1)) (eval_lvalue e1) `(lv)) ∗
+                   assert_of (`(mapsto_bytes sh2 (typeof e2)) (eval_expr e2) `(lv)) -∗ P))) ∨
+              (∃ sh lv, ⌜writable_share sh⌝ ∧
+                 ▷ ((tc_lvalue Delta e1 ∧ tc_expr Delta (Ecast e2 (typeof e1)))  ∧
+                  local (`(aligned_blockcopy (typeof e1)) (eval_lvalue e1)) ∧
+                  local (`eq (eval_lvalue e1) (eval_expr e2)) ∧
+                  assert_of (`(mapsto_bytes sh (typeof e2)) (eval_expr e2) `(lv)) ∗
+                  (assert_of (`(mapsto_bytes sh (typeof e2)) (eval_expr e2) `(lv)) -∗ P)))))
        )
         (Sassign e1 e2) (normal_ret_assert P).
 Proof.
   intros.
-  apply semax_orp.
+  apply semax_orp, semax_orp.
   + apply semax_store_backward.
   + apply semax_store_union_hack_backward.
+  + apply semax_store_copy_backward.
 Qed.
 
 End ToSassign.
@@ -1150,10 +1383,54 @@ Theorem semax_store_union_hack_backward:
 Proof.
   intros.
   eapply semax_pre_simple; [| apply semax_store_store_union_hack_backward].
-  apply bi.or_intro_r.
+  rewrite -bi.or_intro_r -bi.or_intro_l //.
 Qed.
 
 End Sassign2StoreUnionHack.
+
+Module Sassign2StoreCopy
+       (Def: CLIGHT_SEPARATION_HOARE_LOGIC_DEF)
+       (Conseq: CLIGHT_SEPARATION_HOARE_LOGIC_CONSEQUENCE with Module CSHL_Def := Def)
+       (Sassign: CLIGHT_SEPARATION_HOARE_LOGIC_SASSIGN_BACKWARD with Module CSHL_Def := Def):
+       CLIGHT_SEPARATION_HOARE_LOGIC_STORE_COPY_BACKWARD with Module CSHL_Def := Def.
+
+Module CSHL_Def := Def.
+Module ConseqFacts := GenConseqFacts (Def) (Conseq).
+
+Import Def.
+Import Conseq.
+Import ConseqFacts.
+Import Sassign.
+
+Theorem semax_store_copy_backward:  forall `{!VSTGS OK_ty Σ} {OK_spec : ext_spec OK_ty} {CS: compspecs} E (Delta: tycontext) e1 e2 P,
+   semax E Delta
+          (⌜access_mode (typeof e1) = By_copy /\
+             complete_type cenv_cs (typeof e1) = true /\ complete_type cenv_cs (typeof e2) = true /\
+             sizeof (typeof e1) = sizeof (typeof e2)⌝ ∧
+             ((∃ sh1 sh2 lv, ⌜writable_share sh1 /\ readable_share sh2⌝ ∧
+                 ▷ ((tc_lvalue Delta e1 ∧ tc_expr Delta (Ecast e2 (typeof e1)))  ∧
+                  local (`(aligned_blockcopy (typeof e1)) (eval_lvalue e1)) ∧
+                  local (`(aligned_blockcopy (typeof e1)) (eval_expr e2)) ∧
+                  assert_of (`(mapsto_bytes_ sh1 (typeof e1)) (eval_lvalue e1)) ∗ 
+                  assert_of (`(mapsto_bytes sh2 (typeof e2)) (eval_expr e2) `(lv)) ∗
+                  (assert_of (`(mapsto_bytes sh1 (typeof e1)) (eval_lvalue e1) `(lv)) ∗
+                   assert_of (`(mapsto_bytes sh2 (typeof e2)) (eval_expr e2) `(lv)) -∗ P))) ∨
+              (∃ sh lv, ⌜writable_share sh⌝ ∧
+                 ▷ ((tc_lvalue Delta e1 ∧ tc_expr Delta (Ecast e2 (typeof e1)))  ∧
+                  local (`(aligned_blockcopy (typeof e1)) (eval_lvalue e1)) ∧
+                  local (`eq (eval_lvalue e1) (eval_expr e2)) ∧
+                  assert_of (`(mapsto_bytes sh (typeof e2)) (eval_expr e2) `(lv)) ∗
+                  (assert_of (`(mapsto_bytes sh (typeof e2)) (eval_expr e2) `(lv)) -∗ P)))))
+          (Sassign e1 e2)
+          (normal_ret_assert P).
+
+Proof.
+  intros.
+  eapply semax_pre_simple; [| apply semax_store_store_union_hack_backward].
+  apply bi.or_intro_r', bi.or_intro_r.
+Qed.
+
+End Sassign2StoreCopy.
 
 Module Type CLIGHT_SEPARATION_HOARE_LOGIC_CALL_FORWARD.
 

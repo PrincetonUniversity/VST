@@ -217,6 +217,43 @@ Proof.
 Qed.
 
 Definition semax_store_union_hack := @semax_store_union_hack.
+
+Lemma semax_store_copy: forall `{!VSTGS OK_ty Σ} {OK_spec : ext_spec OK_ty} {CS: compspecs} E Delta e1 e2 sh1 sh2 (lv: list memval) (P: assert),
+   access_mode (typeof e1) = By_copy ->
+   complete_type cenv_cs (typeof e1) = true -> complete_type cenv_cs (typeof e2) = true ->
+   sizeof (typeof e1) = sizeof (typeof e2) ->
+   writable_share sh1 -> readable_share sh2 ->
+   semax OK_spec E Delta
+          (▷ ((tc_lvalue Delta e1 ∧ tc_expr Delta (Ecast e2 (typeof e1)))  ∧
+             local (`(aligned_blockcopy (typeof e1)) (eval_lvalue e1)) ∧
+             local (`(aligned_blockcopy (typeof e1)) (eval_expr e2)) ∧
+             assert_of (`(mapsto_bytes_ sh1 (typeof e1)) (eval_lvalue e1)) ∗ 
+             assert_of (`(mapsto_bytes sh2 (typeof e2)) (eval_expr e2) `(lv)) ∗ P))
+          (Sassign e1 e2)
+          (normal_ret_assert
+               (assert_of (`(mapsto_bytes sh1 (typeof e1)) (eval_lvalue e1) `(lv)) ∗
+                assert_of (`(mapsto_bytes sh2 (typeof e2)) (eval_expr e2) `(lv)) ∗ P)).
+Proof.
+  intros; apply semax_store_copy; auto.
+Qed.
+
+Lemma semax_store_copy_self: forall `{!VSTGS OK_ty Σ} {OK_spec : ext_spec OK_ty} {CS: compspecs} E Delta e1 e2 sh (lv: list memval) (P: assert),
+   access_mode (typeof e1) = By_copy ->
+   complete_type cenv_cs (typeof e1) = true -> complete_type cenv_cs (typeof e2) = true ->
+   sizeof (typeof e1) = sizeof (typeof e2) ->
+   writable_share sh ->
+   semax OK_spec E Delta
+          (▷ ((tc_lvalue Delta e1 ∧ tc_expr Delta (Ecast e2 (typeof e1)))  ∧
+             local (`(aligned_blockcopy (typeof e1)) (eval_lvalue e1)) ∧
+             local (`eq (eval_lvalue e1) (eval_expr e2)) ∧
+             assert_of (`(mapsto_bytes sh (typeof e2)) (eval_expr e2) `(lv)) ∗ P))
+          (Sassign e1 e2)
+          (normal_ret_assert
+               (assert_of (`(mapsto_bytes sh (typeof e2)) (eval_expr e2) `(lv)) ∗ P)).
+Proof.
+  intros; apply semax_store_copy_self; auto.
+Qed.
+
 Definition semax_load := @semax_load.
 Definition semax_cast_load := @semax_cast_load.
 Definition semax_skip := @semax_skip.

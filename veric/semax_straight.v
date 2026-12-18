@@ -530,33 +530,35 @@ Proof.
 Qed.
 
 Lemma semax_store_copy:
- forall E Delta e1 e2 sh1 sh2 lv P
-   (COPY : access_mode (typeof e1) = By_copy) (COMPLETE : complete_type cenv_cs (typeof e1) = true)
-   (WS : writable0_share sh1) (RS : readable_share sh2) (LEN: Zlength lv = sizeof (typeof e1)),
+ forall E Delta e1 e2 sh1 sh2 (lv : list memval) P
+   (COPY : access_mode (typeof e1) = By_copy)
+   (COMPLETE1 : complete_type cenv_cs (typeof e1) = true) (COMPLETE2 : complete_type cenv_cs (typeof e2) = true)
+   (EQ : sizeof (typeof e1) = sizeof (typeof e2))
+   (WS : writable0_share sh1) (RS : readable_share sh2),
    semax OK_spec E Delta
           (▷ ((tc_lvalue Delta e1 ∧ tc_expr Delta (Ecast e2 (typeof e1))) ∧
              local (`(aligned_blockcopy (typeof e1)) (eval_lvalue e1)) ∧
              local (`(aligned_blockcopy (typeof e1)) (eval_expr e2)) ∧
              (assert_of (`(mapsto_bytes_ sh1 (typeof e1)) (eval_lvalue e1)) ∗
-              assert_of (`(mapsto_bytes sh2 (typeof e1)) (eval_expr e2) `(lv)) ∗ P)))
+              assert_of (`(mapsto_bytes sh2 (typeof e2)) (eval_expr e2) `(lv)) ∗ P)))
           (Sassign e1 e2)
           (normal_ret_assert (assert_of (`(mapsto_bytes sh1 (typeof e1)) (eval_lvalue e1) `(lv)) ∗
-                              assert_of (`(mapsto_bytes sh2 (typeof e1)) (eval_expr e2) `(lv)) ∗ P)).
+                              assert_of (`(mapsto_bytes sh2 (typeof e2)) (eval_expr e2) `(lv)) ∗ P)).
 Proof.
   intros.
   rewrite semax_unfold; intros; iIntros "? #?" (?? (TC' & ?)) "E Pre"; destruct HGG.
   rewrite monPred_at_later !monPred_at_and.
-  iApply wp_copy_store; first done.
   assert (cenv_sub (@cenv_cs CS) psi) by (eapply cenv_sub_trans; eauto).
   pose proof (typecheck_environ_sub _ _ TS _ TC') as TC.
+  iApply wp_copy_store; first done.
+  { rewrite !(@cenv_sub_sizeof _ (@cenv_cs CS)) //. }
   iApply (wp_tc_expr(CS := CS) with "E"); [done..|].
   iSplit; first by rewrite bi.and_elim_l bi.and_elim_r; auto.
   iIntros "E" (Htc2).
   iApply (wp_tc_lvalue(CS := CS) with "E"); [done..|].
   iSplit; first by rewrite !bi.and_elim_l; auto.
   iIntros "E" (?? Hbo).
-  iExists _, _, _; do 3 (iSplit => //).
-  { rewrite (@cenv_sub_sizeof _ (@cenv_cs CS)) //. }
+  iExists _, _, _; do 2 (iSplit => //).
   rewrite !(cenv_sub_aligned_blockcopy psi (@cenv_cs CS)) //.
   iNext; iSplit.
   { iDestruct "Pre" as "(_ & %Halign & _)". super_unfold_lift. by rewrite Hbo in Halign. }
@@ -578,31 +580,32 @@ Proof.
 Qed.
 
 Lemma semax_store_copy_self:
- forall E Delta e1 e2 sh lv P (WS : writable0_share sh)
-   (COPY : access_mode (typeof e1) = By_copy) (COMPLETE : complete_type cenv_cs (typeof e1) = true)
-   (LEN: Zlength lv = sizeof (typeof e1)),
+ forall E Delta e1 e2 sh (lv : list memval) P (WS : writable0_share sh)
+   (COPY : access_mode (typeof e1) = By_copy)
+   (COMPLETE1 : complete_type cenv_cs (typeof e1) = true) (COMPLETE2 : complete_type cenv_cs (typeof e2) = true)
+   (EQ : sizeof (typeof e1) = sizeof (typeof e2)),
    semax OK_spec E Delta
           (▷ ((tc_lvalue Delta e1 ∧ tc_expr Delta (Ecast e2 (typeof e1))) ∧
              local (`(aligned_blockcopy (typeof e1)) (eval_lvalue e1)) ∧
              local (`eq (eval_lvalue e1) (eval_expr e2)) ∧
-             (assert_of (`(mapsto_bytes sh (typeof e1)) (eval_expr e2) `(lv)) ∗ P)))
+             (assert_of (`(mapsto_bytes sh (typeof e2)) (eval_expr e2) `(lv)) ∗ P)))
           (Sassign e1 e2)
-          (normal_ret_assert (assert_of (`(mapsto_bytes sh (typeof e1)) (eval_expr e2) `(lv)) ∗ P)).
+          (normal_ret_assert (assert_of (`(mapsto_bytes sh (typeof e2)) (eval_expr e2) `(lv)) ∗ P)).
 Proof.
   intros.
   rewrite semax_unfold; intros; iIntros "? #?" (?? (TC' & ?)) "E Pre"; destruct HGG.
   rewrite monPred_at_later !monPred_at_and.
-  iApply wp_copy_store_self; first done.
   assert (cenv_sub (@cenv_cs CS) psi) by (eapply cenv_sub_trans; eauto).
   pose proof (typecheck_environ_sub _ _ TS _ TC') as TC.
+  iApply wp_copy_store_self; first done.
+  { rewrite !(@cenv_sub_sizeof _ (@cenv_cs CS)) //. }
   iApply (wp_tc_expr(CS := CS) with "E"); [done..|].
   iSplit; first by rewrite bi.and_elim_l bi.and_elim_r; auto.
   iIntros "E" (Htc2).
   iApply (wp_tc_lvalue(CS := CS) with "E"); [done..|].
   iSplit; first by rewrite !bi.and_elim_l; auto.
   iIntros "E" (?? Hbo).
-  iExists _, _; do 2 (iSplit => //).
-  { rewrite (@cenv_sub_sizeof _ (@cenv_cs CS)) //. }
+  iExists _, _; iSplit => //.
   rewrite !(cenv_sub_aligned_blockcopy psi (@cenv_cs CS)) //.
   iNext; iSplit.
   { iDestruct "Pre" as "(_ & %Halign & _)". super_unfold_lift. by rewrite Hbo in Halign. }
