@@ -272,4 +272,43 @@ Proof.
   eapply access_mode_by_value'; eassumption.
  apply bi.sep_mono; auto.
 Qed.
+
+Lemma semax_store_copy_nth_ram_field_at:
+  forall `{!VSTGS OK_ty Σ} {OK_spec : ext_spec OK_ty} {cs: compspecs}
+    E n1 n2 Delta sh1 sh2 P Q R e1 e2 Pre1 Pre2 Post
+    t_root1 t_root2 gfs1 gfs2 (p1 p2: val) v_val (v_reptype: reptype (nested_field_type t_root1 gfs1)),
+    typeof e1 = nested_field_type t_root1 gfs1 ->
+    typeof e2 = nested_field_type t_root2 gfs2 ->
+    ENTAIL Delta, PROPx P (LOCALx Q (SEPx R)) ⊢
+       local (`(eq (field_address t_root1 gfs1 p1)) (eval_lvalue e1)) ->
+    ENTAIL Delta, PROPx P (LOCALx Q (SEPx R)) ⊢
+       local (`(eq (field_address t_root2 gfs2 p2)) (eval_expr e2)) ->
+    JMeq v_val v_reptype ->
+    n1 <> n2 ->
+    nth_error R n1 = Some Pre1 ->
+    nth_error R n2 = Some Pre2 ->
+    access_mode (nested_field_type t_root1 gfs1) = By_copy ->
+    complete_type cenv_cs (nested_field_type t_root1 gfs1) = true ->
+    complete_type cenv_cs (nested_field_type t_root2 gfs2) = true ->
+    sizeof (nested_field_type t_root1 gfs1) = sizeof (nested_field_type t_root2 gfs2) ->
+    writable_share sh1 ->
+    readable_share sh2 ->
+    aligned_blockcopy (nested_field_type t_root1 gfs1) (field_address t_root1 gfs1 p1) ->
+    aligned_blockcopy (nested_field_type t_root1 gfs1) (field_address t_root2 gfs2 p2) ->
+    (Pre1 ∗ Pre2 ⊢ field_at_ sh1 t_root1 gfs1 p1 ∗ field_at sh2 t_root2 gfs2 v_val p2 ∗
+      ((field_at sh1 t_root1 gfs1 v_reptype p1 ∗ field_at sh2 t_root2 gfs2 v_val p2) -∗ Post)) ->
+    ENTAIL Delta, PROPx P (LOCALx Q (SEPx R)) ⊢
+     ((tc_lvalue Delta e1) ∧ (tc_expr Delta (Ecast e2 (nested_field_type t_root1 gfs1)))) ->
+    semax E Delta
+     (▷ PROPx P (LOCALx Q (SEPx R)))
+     (Sassign e1 e2)
+     (normal_ret_assert
+        (PROPx P (LOCALx Q (SEPx (replace_nth n1 (replace_nth n2 R emp) Post))))).
+Proof.
+  intros.
+  eapply semax_store_copy_nth_ram; try eassumption.
+  rewrite H15.
+  (* apply mapsto_field_at_ramify; auto. *)
+Abort.
+
 End LOADSTORE_FIELD_AT.

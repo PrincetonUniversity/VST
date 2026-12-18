@@ -356,3 +356,110 @@ Proof.
     apply bi.sep_mono; auto.
     apply modus_ponens_wand.
 Qed.
+
+Lemma semax_store_copy_nth_ram:
+  forall `{!VSTGS OK_ty Σ} {OK_spec: ext_spec OK_ty} {cs: compspecs}
+    E n1 n2 Delta P Q R e1 e2 Pre1 Pre2 Post p1 p2 sh1 sh2 t1 t2 lv,
+    typeof e1 = t1 ->
+    typeof e2 = t2 ->
+    ENTAIL Delta, PROPx P (LOCALx Q (SEPx R)) ⊢
+       local (`(eq p1) (eval_lvalue e1)) ->
+    ENTAIL Delta, PROPx P (LOCALx Q (SEPx R)) ⊢
+       local (`(eq p2) (eval_expr e2)) ->
+    n1 <> n2 ->
+    nth_error R n1 = Some Pre1 ->
+    nth_error R n2 = Some Pre2 ->
+    access_mode t1 = By_copy ->
+    complete_type cenv_cs t1 = true ->
+    complete_type cenv_cs t2 = true ->
+    sizeof t1 = sizeof t2 ->
+    writable_share sh1 ->
+    readable_share sh2 ->
+    aligned_blockcopy t1 p1 ->
+    aligned_blockcopy t1 p2 ->
+    (Pre1 ∗ Pre2 ⊢ mapsto_bytes_ sh1 t1 p1 ∗ mapsto_bytes sh2 t2 p2 lv ∗
+      ((mapsto_bytes sh1 t1 p1 lv ∗ mapsto_bytes sh2 t2 p2 lv) -∗ Post)) ->
+    ENTAIL Delta, PROPx P (LOCALx Q (SEPx R)) ⊢
+     ((tc_lvalue Delta e1) ∧ (tc_expr Delta (Ecast e2 t1))) ->
+    semax E Delta
+     (▷ PROPx P (LOCALx Q (SEPx R)))
+     (Sassign e1 e2)
+     (normal_ret_assert
+        (PROPx P (LOCALx Q (SEPx (replace_nth n1 (replace_nth n2 R emp) Post))))).
+Proof.
+  intros.
+  eapply semax_pre_simple; [| eapply semax_post'; [| apply semax_store_copy; (congruence || eassumption)]].
+  + iIntros "(#? & H)"; iNext.
+    iSplit; first by subst; iApply H15; auto.
+    iDestruct (H1 with "[$]") as "#?".
+    iDestruct (H2 with "[$]") as "#?".
+    erewrite SEP_nth_isolate, <- insert_SEP by eauto.
+    erewrite (SEP_nth_isolate n1), <- insert_SEP by rewrite nth_error_replace_nth' //.
+    instantiate (1 := (assert_of (`(bi_wand (mapsto_bytes sh1 t1 p1 lv ∗ mapsto_bytes sh2 t2 p2 lv) Post))) ∗
+                            ((local ((` (eq p1)) (eval_lvalue e1))) ∧
+                             (local ((` (eq p2)) (eval_expr e2)) ∧
+                             (local (tc_environ Delta)) ∧ 
+                             PROPx P (LOCALx Q (SEPx (replace_nth n1 (replace_nth n2 R emp) emp)))))).
+    iStopProof; split => rho; monPred.unseal; unfold_lift; rewrite monPred_at_intuitionistically /=.
+    iIntros "(#(? & -> & ->) & ? & ? & ?)"; subst.
+    iDestruct (H14 with "[$]") as "(? & ? & ?)".
+    auto 7 with iFrame.
+  + rewrite bi.sep_assoc.
+    rewrite ->!local_sepcon_assoc2, <- !local_sepcon_assoc1.
+    erewrite SEP_replace_nth_isolate with (Rn' := Post), <- insert_SEP by rewrite ?nth_error_replace_nth' //.
+    unfold local, lift1; unfold_lift; raise_rho; simpl.
+    subst; normalize.
+    iIntros "(? & H & $)".
+    by iApply "H".
+Qed.
+
+Lemma semax_store_copy_self_nth_ram:
+  forall `{!VSTGS OK_ty Σ} {OK_spec: ext_spec OK_ty} {cs: compspecs}
+    E n Delta P Q R e1 e2 Pre Post p1 p2 sh t1 t2 lv,
+    typeof e1 = t1 ->
+    typeof e2 = t2 ->
+    ENTAIL Delta, PROPx P (LOCALx Q (SEPx R)) ⊢
+       local (`(eq p1) (eval_lvalue e1)) ->
+    ENTAIL Delta, PROPx P (LOCALx Q (SEPx R)) ⊢
+       local (`(eq p2) (eval_expr e2)) ->
+    nth_error R n = Some Pre ->
+    access_mode t1 = By_copy ->
+    complete_type cenv_cs t1 = true ->
+    complete_type cenv_cs t2 = true ->
+    sizeof t1 = sizeof t2 ->
+    writable_share sh ->
+    aligned_blockcopy t1 p1 ->
+    p1 = p2 ->
+    (Pre ⊢ mapsto_bytes sh t2 p2 lv ∗ (mapsto_bytes sh t2 p2 lv -∗ Post)) ->
+    ENTAIL Delta, PROPx P (LOCALx Q (SEPx R)) ⊢
+     ((tc_lvalue Delta e1) ∧ (tc_expr Delta (Ecast e2 t1))) ->
+    semax E Delta
+     (▷ PROPx P (LOCALx Q (SEPx R)))
+     (Sassign e1 e2)
+     (normal_ret_assert
+        (PROPx P (LOCALx Q (SEPx (replace_nth n R Post))))).
+Proof.
+  intros.
+  eapply semax_pre_simple; [| eapply semax_post'; [| apply semax_store_copy_self; (congruence || eassumption)]].
+  + iIntros "(#? & H)"; iNext.
+    iSplit; first by subst; iApply H12; auto.
+    iDestruct (H1 with "[$]") as "#?".
+    iDestruct (H2 with "[$]") as "#?".
+    erewrite SEP_nth_isolate, <- insert_SEP by eauto.
+    instantiate (1 := (assert_of (`(bi_wand (mapsto_bytes sh t2 p2 lv) Post))) ∗
+                            ((local ((` (eq p1)) (eval_lvalue e1))) ∧
+                             (local ((` (eq p2)) (eval_expr e2)) ∧
+                             (local (tc_environ Delta)) ∧ 
+                             PROPx P (LOCALx Q (SEPx (replace_nth n R emp)))))).
+    rewrite H11.
+    iStopProof; split => rho; monPred.unseal; unfold_lift; rewrite monPred_at_intuitionistically /=.
+    iIntros "(#(? & -> & ->) & (? & ?) & ?)"; subst; auto 7 with iFrame.
+  + rewrite bi.sep_assoc.
+    rewrite ->!local_sepcon_assoc2, <- !local_sepcon_assoc1.
+    erewrite SEP_replace_nth_isolate with (Rn' := Post), <- insert_SEP by eauto.
+    unfold local, lift1; unfold_lift; raise_rho; simpl.
+    subst; normalize.
+    apply bi.sep_mono; last done.
+    rewrite H0.
+    apply modus_ponens_wand.
+Qed.

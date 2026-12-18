@@ -30,57 +30,6 @@ Section SEMAX_SC.
 
 Context `{!VSTGS OK_ty Σ} {OK_spec : ext_spec OK_ty} {cs: compspecs}.
 
-Lemma semax_store_nth_ram:
-  forall `{!VSTGS OK_ty Σ} {OK_spec: ext_spec OK_ty} {cs: compspecs}
-    E n Delta P Q R e1 e2 Pre Post p1 p2 lv sh1 sh2 t1 t2,
-    typeof e1 = t1 ->
-    typeof e2 = t2 ->
-    ENTAIL Delta, PROPx P (LOCALx Q (SEPx R)) ⊢
-       local (`(eq p1) (eval_lvalue e1)) ->
-    ENTAIL Delta, PROPx P (LOCALx Q (SEPx R)) ⊢
-       local (`(eq p2) (eval_expr (Ecast e2 t1))) ->
-    nth_error R n = Some Pre ->
-    writable_share sh1 ->
-    readable_share sh2 ->
-    (Pre ⊢ mapsto_bytes_ sh1 t1 p1 ∗ mapsto_bytes sh2 t2 p2 lv ∗
-           ((mapsto_bytes sh1 t1 p1 lv ∗ mapsto_bytes sh2 t2 p2 lv) -∗ Post)) ->
-    ENTAIL Delta, PROPx P (LOCALx Q (SEPx R)) ⊢
-     ((tc_lvalue Delta e1) ∧ (tc_expr Delta (Ecast e2 t1))) ->
-    semax E Delta
-     (▷ PROPx P (LOCALx Q (SEPx R)))
-     (Sassign e1 e2)
-     (normal_ret_assert
-        (PROPx P (LOCALx Q (SEPx (replace_nth n R Post))))).
-Proof.
-  intros.
-  eapply semax_pre_simple; [| eapply semax_post'; [| apply semax_store_copy; eauto]].
-  + iIntros "(#? & H)"; iNext.
-    iSplit; first by subst; iApply H5; auto.
-    iDestruct (H0 with "[$]") as "#?".
-    iDestruct (H1 with "[$]") as "#?".
-    erewrite SEP_nth_isolate, <- insert_SEP by eauto.
-    instantiate (1 := (assert_of (`(bi_wand (mapsto sh t1 p v) Post))) ∗
-                            ((local ((` (eq p)) (eval_lvalue e1))) ∧
-                             (local ((` (eq v)) (eval_expr (Ecast e2 t1))) ∧
-                             (local (tc_environ Delta)) ∧ 
-                             PROPx P (LOCALx Q (SEPx (replace_nth n R emp)))))).
-    rewrite H4.
-    iStopProof; split => rho; monPred.unseal; unfold_lift; rewrite monPred_at_intuitionistically /=.
-    iIntros "(#(? & -> & ?) & (? & $) & $)"; subst; auto with iFrame.
-  + rewrite bi.sep_assoc.
-    rewrite ->!local_sepcon_assoc2, <- !local_sepcon_assoc1.
-    erewrite SEP_replace_nth_isolate with (Rn' := Post), <- insert_SEP by eauto.
-    apply bi.sep_mono; auto.
-    change (`force_val (`(sem_cast (typeof e2) (typeof e1)) (eval_expr e2)))
-      with (eval_expr (Ecast e2 (typeof e1))).
-    Opaque eval_lvalue eval_expr.
-    unfold local, lift1; unfold_lift; raise_rho; simpl.
-    normalize.
-    Transparent eval_lvalue eval_expr.
-    subst t1.
-    apply modus_ponens_wand.
-Qed.
-
 Lemma semax_SC_field_copy_store:
     forall E Delta sh1 sh2 n1 n2 (p1 p2: val) P Q R (e1 e2 : expr)
       (t_root1 t_root2: type) (gfs01 gfs11 gfs1 gfs02 gfs12 gfs2: list gfield)

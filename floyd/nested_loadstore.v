@@ -412,6 +412,53 @@ Proof.
 Qed.
 
 (* use <absorb>? *)
+Lemma nested_field_ramif_load': forall sh t gfs0 gfs1 (v_reptype: reptype (nested_field_type t gfs0)) p,
+  field_compatible t (gfs1 ++ gfs0) p ->
+  exists v_reptype',
+    JMeq (proj_reptype (nested_field_type t gfs0) gfs1 v_reptype) v_reptype' /\
+    (field_at sh t gfs0 v_reptype p ⊢
+      field_at sh t (gfs1 ++ gfs0) v_reptype' p ∗ True).
+Proof.
+  intros.
+  generalize (JMeq_refl (proj_reptype (nested_field_type t gfs0) gfs1 v_reptype)).
+  set (v0 := proj_reptype (nested_field_type t gfs0) gfs1 v_reptype) at 2.
+  clearbody v0.
+  revert v0.
+  pattern (reptype (nested_field_type (nested_field_type t gfs0) gfs1)) at 1 3.
+  rewrite {3}nested_field_type_nested_field_type.
+  intros; exists v0.
+  split; first eassumption.
+  etrans; [apply nested_field_ramif; eassumption |].
+  apply bi.sep_mono; auto.
+Qed.
+
+Lemma nested_field_ramif_store': forall sh t gfs0 gfs1 (v_reptype: reptype (nested_field_type t gfs0)) (v0_reptype: reptype (nested_field_type (nested_field_type t gfs0) gfs1)) p,
+  field_compatible t (gfs1 ++ gfs0) p ->
+  exists v0_reptype',
+    JMeq v0_reptype v0_reptype' /\
+    (field_at sh t gfs0 v_reptype p ⊢
+      field_at_ sh t (gfs1 ++ gfs0) p ∗
+       (field_at sh t (gfs1 ++ gfs0) v0_reptype' p -∗
+          field_at sh t gfs0 (upd_reptype (nested_field_type t gfs0) gfs1 v_reptype v0_reptype) p)).
+Proof.
+  intros.
+  generalize (JMeq_refl (proj_reptype (nested_field_type t gfs0) gfs1 v_reptype)).
+  set (v0 := proj_reptype (nested_field_type t gfs0) gfs1 v_reptype) at 2.
+  clearbody v0.
+  generalize (JMeq_refl v0_reptype).
+  set (v0_reptype' := v0_reptype) at 2.
+  clearbody v0_reptype'.
+  revert v0 v0_reptype'.
+  pattern (reptype (nested_field_type (nested_field_type t gfs0) gfs1)) at 1 2 4 6.
+  rewrite {4}nested_field_type_nested_field_type.
+  intros; exists v0_reptype'.
+  split; first eassumption.
+  etrans; [apply nested_field_ramif; eassumption |].
+  apply bi.sep_mono.
+  1: apply field_at_field_at_.
+  iIntros "H"; iApply "H"; auto.
+Qed.
+
 Lemma nested_field_ramif_load: forall sh t gfs0 gfs1 (v_reptype: reptype (nested_field_type t gfs0)) (v_val: val) p,
   field_compatible t (gfs1 ++ gfs0) p ->
   JMeq (proj_reptype (nested_field_type t gfs0) gfs1 v_reptype) v_val ->
